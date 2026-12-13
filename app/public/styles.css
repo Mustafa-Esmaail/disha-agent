@@ -272,6 +272,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .usage-day-date { width: 110px; color: var(--text-muted); }
 .usage-day-n { width: 48px; text-align: end; }
 
+/* tools page */
+.tool-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.tool-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.tool-icon { font-size: 22px; }
+.tool-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tool-desc { font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+.tool-status { font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
+.tool-connected .tool-status { color: #22c55e; }
+.tool-needs_auth .tool-status, .tool-failed .tool-status { color: var(--accent); }
+.tool-error { color: var(--danger); }
+.tool-steps { font-size: var(--text-sm); line-height: 1.9; padding-inline-start: var(--space-5); margin: 0 0 var(--space-4); }
+.tool-steps a { color: var(--accent); }
+.tool-form { display: flex; flex-direction: column; gap: var(--space-3); max-width: 520px; }
+
 .sidebar-foot {
   display: flex; align-items: center; gap: var(--space-2);
   margin-top: var(--space-2); padding: var(--space-2) var(--space-3);

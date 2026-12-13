@@ -867,19 +867,17 @@
     return fmtWhen(ms);
   }
 
+  // Usage and Tools are full pages that replace the chat until "back" is pressed.
+  function showPage(id) {
+    for (const p of ["usageView", "toolsView"]) $(p).hidden = p !== id;
+    document.querySelector(".app").classList.toggle("show-usage", Boolean(id));
+    if (!id) els.input.focus();
+  }
   let usageDays = 1;
-  function openUsage() {
-    $("usageView").hidden = false;
-    document.querySelector(".app").classList.add("show-usage");
-    loadUsage();
-  }
-  function closeUsage() {
-    $("usageView").hidden = true;
-    document.querySelector(".app").classList.remove("show-usage");
-    els.input.focus();
-  }
+  function openUsage() { showPage("usageView"); loadUsage(); }
   $("openUsage").addEventListener("click", openUsage);
-  $("closeUsage").addEventListener("click", closeUsage);
+  $("closeUsage").addEventListener("click", () => showPage(null));
+  els.newChat.addEventListener("click", () => showPage(null));
   document.querySelectorAll(".usage-range button").forEach((b) => b.addEventListener("click", () => {
     usageDays = Number(b.dataset.days);
     document.querySelectorAll(".usage-range button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
@@ -998,6 +996,136 @@
     }
   }
 
+  // ---------- tools (MCP servers) ----------
+  const TOOL_INFO = {
+    gmail: { icon: "✉️", name: "Gmail", desc: "يدوّر في الإيميل، يقرا، يكتب درافت، ويبعت بعد موافقتك" },
+    drive: { icon: "📁", name: "Google Drive", desc: "يدوّر في الملفات، يقراها، ويرفع ملفات جديدة" },
+  };
+  const STATUS_TEXT = { connected: "متوصّل", needs_auth: "محتاج تسجيل دخول", pending: "بيتوصّل...", failed: "فيه مشكلة", disabled: "مقفول" };
+
+  function openTools() { showPage("toolsView"); loadTools(); }
+  $("openTools").addEventListener("click", openTools);
+  $("closeTools").addEventListener("click", () => showPage(null));
+
+  const loc = () => locQuery(state.project?.canonical || settings.workspace || "");
+
+  async function loadTools() {
+    const list = $("toolList");
+    list.innerHTML = `<p class="usage-note">بيحمّل...</p>`;
+    let servers = [];
+    try { servers = (await api("GET", `/api/mcp?${loc()}`)).data || []; } catch {}
+    // OpenCode can call a server "connected" before anyone signed in; the integration's
+    // saved connections say whether a Google account is really linked.
+    await Promise.all(servers.map(async (s) => {
+      if (!s.integrationID) return;
+      try {
+        const integ = (await api("GET", `/api/integration/${encodeURIComponent(s.integrationID)}?${loc()}`)).data;
+        s.signedIn = (integ?.connections || []).length > 0;
+        s.canSignIn = (integ?.methods || []).some((m) => m.type === "oauth");
+      } catch {}
+    }));
+    list.innerHTML = "";
+    if (!servers.length) list.innerHTML = `<p class="usage-note">لسه مفيش أدوات متوصّلة. ابدأ بجوجل من تحت.</p>`;
+    for (const s of servers) list.appendChild(toolRow(s));
+    clearTimeout(loadTools.timer);
+    if (servers.some((s) => s.status?.status === "pending") && !$("toolsView").hidden) loadTools.timer = setTimeout(loadTools, 3000);
+
+    $("googleClientId").value = settings.googleClientId || "";
+    $("googleClientSecret").value = "";
+    $("googleClientSecret").placeholder = settings.hasGoogleSecret ? "محفوظ — سيبه فاضي عشان ميتغيّرش" : "";
+    $("googleRemove").hidden = !settings.googleClientId;
+    $("googleState").textContent = settings.googleClientId
+      ? "جوجل متظبط. لو Gmail أو Drive مكتوب جنبهم \"محتاج تسجيل دخول\"، دوس وصّل."
+      : "محتاج تعمل مرة واحدة OAuth client على Google Cloud (مجاني، 5 دقايق):";
+  }
+
+  function toolRow(s) {
+    const info = TOOL_INFO[s.name] || { icon: "🔧", name: s.title || s.name, desc: "" };
+    let st = s.status?.status || "pending";
+    if (s.canSignIn && !s.signedIn && st !== "failed" && st !== "disabled") st = "needs_auth";
+    const row = document.createElement("div");
+    row.className = `tool-row tool-${st}`;
+    row.innerHTML = `<span class="tool-icon" aria-hidden="true"></span><div class="tool-text"><strong></strong><span class="tool-desc"></span></div><span class="tool-status"></span>`;
+    row.querySelector(".tool-icon").textContent = info.icon;
+    row.querySelector("strong").textContent = info.name;
+    row.querySelector(".tool-desc").textContent = st === "failed" && s.status.error ? s.status.error : info.desc;
+    row.querySelector(".tool-status").textContent = STATUS_TEXT[st] || st;
+    if (st === "needs_auth" || st === "failed") {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn-primary";
+      b.textContent = st === "needs_auth" ? "وصّل" : "حاول تاني";
+      b.addEventListener("click", () => (st === "needs_auth" && s.integrationID ? signIn(s, b) : reconnect(s, b)));
+      row.appendChild(b);
+    }
+    return row;
+  }
+
+  async function reconnect(s, btn) {
+    btn.disabled = true;
+    try { await api("POST", `/api/experimental/mcp/${encodeURIComponent(s.name)}/connect?${loc()}`); } catch (e) { showToolError(e); }
+    loadTools();
+  }
+
+  // Sign-in goes through OpenCode's OAuth flow: it gives a Google URL, catches the
+  // redirect on 127.0.0.1, and stores the tokens itself. We only open the page and wait.
+  async function signIn(s, btn) {
+    btn.disabled = true;
+    btn.textContent = "كمّل في المتصفح...";
+    try {
+      const integ = (await api("GET", `/api/integration/${encodeURIComponent(s.integrationID)}?${loc()}`)).data;
+      const method = (integ?.methods || []).find((m) => m.type === "oauth");
+      if (!method) throw new Error("الأداة دي مش بتدعم تسجيل الدخول من هنا.");
+      const attempt = (await api("POST", `/api/integration/${encodeURIComponent(s.integrationID)}/connect/oauth?${loc()}`, { methodID: method.id })).data;
+      window.open(attempt.url, "_blank", "noopener");
+      for (let i = 0; i < 300; i++) { // up to 10 minutes
+        await new Promise((r) => setTimeout(r, 2000));
+        const st = (await api("GET", `/api/integration/${encodeURIComponent(s.integrationID)}/connect/oauth/${attempt.attemptID}?${loc()}`)).data;
+        if (st.status === "complete") break;
+        if (st.status === "failed") throw new Error(st.message || "تسجيل الدخول فشل.");
+      }
+      await api("POST", `/api/experimental/mcp/${encodeURIComponent(s.name)}/connect?${loc()}`).catch(() => {});
+    } catch (e) { showToolError(e); }
+    loadTools();
+  }
+
+  function showToolError(e) {
+    const p = document.createElement("p");
+    p.className = "usage-note tool-error";
+    p.textContent = "مشكلة: " + (e.message || e);
+    $("toolList").prepend(p);
+  }
+
+  async function saveSettings(patch) {
+    const res = await api("PUT", "/disha/settings", patch);
+    settings = { ...settings, ...res };
+    if (res.restarted) {
+      // OpenCode restarted with the new tools: wait for it, then reload what depends on it
+      await new Promise((r) => setTimeout(r, 800));
+      await waitForServer();
+      await loadAgents(state.project?.canonical || settings.workspace);
+      refreshPickers();
+    }
+    greet();
+    return res;
+  }
+
+  $("googleForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = $("googleClientId").value.trim();
+    if (!id) { $("googleClientId").focus(); return; }
+    const patch = { googleClientId: id };
+    if ($("googleClientSecret").value.trim()) patch.googleClientSecret = $("googleClientSecret").value.trim();
+    $("googleState").textContent = "بيحفظ وبيعيد تشغيل ديشا...";
+    try { await saveSettings(patch); } catch (err) { showToolError(err); }
+    loadTools();
+  });
+  $("googleRemove").addEventListener("click", async () => {
+    $("googleState").textContent = "بيفصل جوجل...";
+    try { await saveSettings({ googleClientId: "", googleClientSecret: "" }); } catch (err) { showToolError(err); }
+    loadTools();
+  });
+
   // ---------- settings ----------
   let settings = { userName: "", company: "", remotionStarter: "", workspace: "" };
   function greet() {
@@ -1020,12 +1148,11 @@
   $("settingsDialog").addEventListener("close", async () => {
     if ($("settingsDialog").returnValue !== "save") return;
     try {
-      settings = await api("PUT", "/disha/settings", {
+      await saveSettings({
         userName: $("setUserName").value,
         company: $("setCompany").value,
         remotionStarter: $("setStarter").value,
       });
-      greet();
     } catch (e) { showError(e); }
   });
 

@@ -87,15 +87,31 @@ export async function startServer(options = {}) {
   const password = crypto.randomBytes(24).toString("hex");
   const auth = "Basic " + Buffer.from("opencode:" + password).toString("base64");
 
-  const oc = spawn(ocExe, ["serve", "--port", String(ocPort), "--hostname", "127.0.0.1"], {
-    cwd: settings.workspace,
-    env: { ...process.env, OPENCODE_PASSWORD: password, OPENCODE_CONFIG: configFile },
-    stdio: "ignore",
-    windowsHide: true,
-  });
+  // OpenCode reads its config once, so settings that change agents or tools restart it.
+  let oc = null;
+  let exited = null;
   let stopping = false;
-  const exited = new Promise((resolve) => oc.on("exit", (code) => resolve(code)));
-  exited.then((code) => { if (!stopping) options.onExit?.(code); });
+  function spawnOc() {
+    const child = spawn(ocExe, ["serve", "--port", String(ocPort), "--hostname", "127.0.0.1"], {
+      cwd: settings.workspace,
+      env: { ...process.env, OPENCODE_PASSWORD: password, OPENCODE_CONFIG: configFile },
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    const done = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
+    done.then((code) => { if (!stopping && oc === child) options.onExit?.(code); });
+    oc = child;
+    exited = done;
+  }
+  async function restartOc() {
+    const old = oc;
+    const oldExit = exited;
+    oc = null; // its exit is expected now
+    try { old?.kill(); } catch {}
+    await Promise.race([oldExit, new Promise((r) => setTimeout(r, 5000))]);
+    spawnOc();
+  }
+  spawnOc();
 
   function serveStatic(req, res) {
     const url = new URL(req.url, "http://x");
@@ -127,26 +143,34 @@ export async function startServer(options = {}) {
     req.pipe(up);
   }
 
-  // Disha's own settings: name, company, starter folder. Agent changes need an OpenCode restart.
+  // Disha's own settings. The Google client secret never goes back to the page.
+  const publicSettings = () => {
+    const { googleClientSecret, ...rest } = settings;
+    return { ...rest, hasGoogleSecret: Boolean(googleClientSecret) };
+  };
+  const AFFECTS_OPENCODE = ["company", "remotionStarter", "googleClientId", "googleClientSecret"];
   function settingsRoute(req, res) {
     if (req.method === "GET") {
-      res.writeHead(200, { "Content-Type": TYPES[".json"] }).end(JSON.stringify(settings));
+      res.writeHead(200, { "Content-Type": TYPES[".json"] }).end(JSON.stringify(publicSettings()));
       return;
     }
     if (req.method !== "PUT") { res.writeHead(405).end(); return; }
     let body = "";
     req.on("data", (c) => { body += c; if (body.length > 1e5) req.destroy(); });
-    req.on("end", () => {
+    req.on("end", async () => {
       try {
         const next = JSON.parse(body);
-        for (const k of ["userName", "company", "remotionStarter"]) {
+        const before = JSON.stringify(AFFECTS_OPENCODE.map((k) => settings[k] ?? ""));
+        for (const k of ["userName", "company", "remotionStarter", "googleClientId", "googleClientSecret"]) {
           if (typeof next[k] === "string") settings[k] = next[k].trim().slice(0, 300);
         }
         fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
         writeConfig();
-        res.writeHead(200, { "Content-Type": TYPES[".json"] }).end(JSON.stringify(settings));
+        const restarted = before !== JSON.stringify(AFFECTS_OPENCODE.map((k) => settings[k] ?? ""));
+        if (restarted) await restartOc();
+        res.writeHead(200, { "Content-Type": TYPES[".json"] }).end(JSON.stringify({ ...publicSettings(), restarted }));
       } catch {
-        res.writeHead(400).end();
+        if (!res.headersSent) res.writeHead(400).end();
       }
     });
   }
@@ -179,7 +203,7 @@ export async function startServer(options = {}) {
     async stop() {
       stopping = true;
       server.close();
-      try { oc.kill(); } catch {}
+      try { oc?.kill(); } catch {}
       await Promise.race([exited, new Promise((r) => setTimeout(r, 3000))]);
     },
   };

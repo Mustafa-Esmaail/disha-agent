@@ -3,7 +3,56 @@
 
 const FREE = "opencode/deepseek-v4.1-flash-free";
 
+// Google's official Workspace MCP servers. They need the user's own OAuth client
+// (Google offers no dynamic registration), so they only switch on once one is saved.
+export const GOOGLE_CALLBACK_PORT = 19876;
+const GOOGLE_SERVERS = {
+  gmail: {
+    url: "https://gmailmcp.googleapis.com/mcp/v1",
+    scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify",
+  },
+  drive: {
+    url: "https://drivemcp.googleapis.com/mcp/v1",
+    scope: "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
+  },
+};
+// Anything that sends, deletes or shares on the user's behalf waits for their OK.
+const ASK_FIRST = [
+  "gmail_send_message", "gmail_reply", "gmail_forward",
+  "gmail_trash_message", "gmail_trash_thread", "gmail_create_filter",
+  "drive_share_file", "drive_trash_file", "drive_update_file", "drive_upload_file_revision",
+];
+
+function googleBlock(settings) {
+  const id = (settings.googleClientId || "").trim();
+  const secret = (settings.googleClientSecret || "").trim();
+  if (!id) return {};
+  const servers = {};
+  for (const [name, s] of Object.entries(GOOGLE_SERVERS)) {
+    servers[name] = {
+      type: "remote",
+      url: s.url,
+      codemode: false,
+      oauth: {
+        client_id: id,
+        ...(secret ? { client_secret: secret } : {}),
+        scope: s.scope,
+        callback_port: GOOGLE_CALLBACK_PORT,
+        redirect_uri: `http://127.0.0.1:${GOOGLE_CALLBACK_PORT}/callback`,
+      },
+    };
+  }
+  return {
+    mcp: { servers },
+    permissions: ASK_FIRST.map((action) => ({ action, resource: "*", effect: "ask" })),
+  };
+}
+
 export function buildConfig(settings = {}) {
+  return { ...baseConfig(settings), ...googleBlock(settings) };
+}
+
+function baseConfig(settings) {
   const who = settings.company ? `${settings.company}` : "the user's company";
   const starter = (settings.remotionStarter || "").trim();
   const startVideo = starter
@@ -20,7 +69,7 @@ export function buildConfig(settings = {}) {
         mode: "primary",
         model: FREE,
         color: "#FF7A45",
-        system: `You are Disha, the general assistant for ${who}. You work inside the current project folder. Reply in Egyptian Arabic, short and practical. Follow the project's AGENTS.md when it has one. When you need a decision from the user, use the question tool instead of guessing.`,
+        system: `You are Disha, the general assistant for ${who}. You work inside the current project folder. Reply in Egyptian Arabic, short and practical. Follow the project's AGENTS.md when it has one. When you need a decision from the user, use the question tool instead of guessing. When Gmail or Google Drive tools are available, use them for email and Drive files; before sending an email, show the user the recipient, subject and body, and prefer creating a draft unless they asked you to send.`,
       },
       video: {
         description: "فيديو — برومو وريلز وموشن جرافيك بـ Remotion",
@@ -34,7 +83,7 @@ export function buildConfig(settings = {}) {
         mode: "primary",
         model: "opencode/mimo-v2.6-flash-free",
         color: "#EC4899",
-        system: "You are Disha's marketing writer. Write captions, posts, ad copy, campaign ideas and translations (Arabic and English). Write like a real person, no corporate jargon. Give 2-3 options when writing copy. Reply in Egyptian Arabic unless the copy itself must be in another language.",
+        system: "You are Disha's marketing writer. Write captions, posts, ad copy, campaign ideas, emails and translations (Arabic and English). Write like a real person, no corporate jargon. Give 2-3 options when writing copy. When Gmail tools are available and the user wants an email sent, create a draft first and show it; send only when they confirm. Reply in Egyptian Arabic unless the copy itself must be in another language.",
       },
       vision: {
         description: "رؤية — يقرا صور وسكرين شوتس ويعلّق على التصميمات",

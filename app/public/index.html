@@ -23,6 +23,9 @@
         <button type="button" class="icon-btn" id="addProject" title="مشروع جديد" aria-label="مشروع جديد">＋</button>
       </div>
       <nav class="sessions" id="sessions" aria-label="المشاريع والمحادثات"></nav>
+      <button type="button" class="sidebar-foot" id="openTools">
+        <span aria-hidden="true">🔌</span> الأدوات
+      </button>
       <button type="button" class="sidebar-foot" id="openUsage">
         <span aria-hidden="true">📊</span> الاستخدام
       </button>
@@ -47,7 +50,7 @@
           <span>فولدر ستارتر Remotion (اختياري)</span>
           <input type="text" id="setStarter" dir="ltr" placeholder="E:\work\tools\remotion-starter" />
         </label>
-        <p class="dialog-sub" id="settingsNote">التغيير في الإيجنتس بيشتغل بعد ما تقفل ديشا وتفتحه تاني.</p>
+        <p class="dialog-sub" id="settingsNote">لو غيّرت الشركة أو الستارتر، ديشا هيعيد تشغيل نفسه في ثواني.</p>
         <div class="dialog-actions">
           <button type="submit" class="btn-primary" value="save">احفظ</button>
           <button type="submit" class="btn" value="cancel" formnovalidate>إلغاء</button>
@@ -95,6 +98,36 @@
           <div id="usageLimits"></div>
           <h2 class="usage-h2">النشاط</h2>
           <div class="usage-activity" id="usageActivity"></div>
+        </div>
+      </section>
+      <section class="usage" id="toolsView" hidden aria-labelledby="toolsTitle">
+        <div class="usage-inner">
+          <header class="usage-head">
+            <h1 id="toolsTitle">الأدوات</h1>
+            <button type="button" class="btn" id="closeTools">رجوع للمحادثة</button>
+          </header>
+          <p class="usage-note">الأدوات بتخلّي ديشا يشتغل على حساباتك: يدوّر في الإيميل، يكتب ويبعت، ويقرا ويرفع ملفات على درايف. أي إرسال أو مسح أو مشاركة بيستنى موافقتك الأول.</p>
+
+          <h2 class="usage-h2">المتوصّل</h2>
+          <div id="toolList" class="tool-list"></div>
+
+          <h2 class="usage-h2">Gmail و Google Drive</h2>
+          <div class="tool-setup" id="googleSetup">
+            <p class="usage-note" id="googleState"></p>
+            <ol class="tool-steps">
+              <li>افتح <a href="https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&amp;clientType=desktop&amp;isAgent=true" target="_blank" rel="noopener">إعداد جوجل للاستخدام الشخصي</a> وادخل بحسابك.</li>
+              <li>اختار مشروع أو اعمل واحد جديد (مجاني)، وخلّي نوع الـ client <b>Desktop</b>.</li>
+              <li>وافق على السياسة، وانسخ الـ <b>Client ID</b> والـ <b>Client Secret</b> هنا.</li>
+            </ol>
+            <form id="googleForm" class="tool-form">
+              <label class="field"><span>Client ID</span><input type="text" id="googleClientId" dir="ltr" autocomplete="off" spellcheck="false" /></label>
+              <label class="field"><span>Client Secret</span><input type="password" id="googleClientSecret" dir="ltr" autocomplete="off" placeholder="" /></label>
+              <div class="dialog-actions">
+                <button type="submit" class="btn-primary">احفظ وشغّل</button>
+                <button type="button" class="btn" id="googleRemove" hidden>افصل جوجل</button>
+              </div>
+            </form>
+          </div>
         </div>
       </section>
       <div class="scroll" id="scroll">
