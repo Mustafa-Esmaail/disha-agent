@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Disha</title>
+  <link rel="icon" href="favicon.ico" />
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="المحادثات">
+      <div class="brand">
+        <img src="logo.png" alt="" class="brand-logo" />
+        <span class="brand-name">Disha</span>
+      </div>
+      <button type="button" class="new-chat" id="newChat">
+        <span aria-hidden="true">＋</span> محادثة جديدة
+      </button>
+      <div class="sessions-title">
+        <span>المشاريع</span>
+        <button type="button" class="icon-btn" id="addProject" title="مشروع جديد" aria-label="مشروع جديد">＋</button>
+      </div>
+      <nav class="sessions" id="sessions" aria-label="المشاريع والمحادثات"></nav>
+      <button type="button" class="sidebar-foot" id="openSettings">
+        <span aria-hidden="true">⚙</span> الإعدادات
+      </button>
+    </aside>
+
+    <dialog class="dialog" id="settingsDialog" aria-labelledby="settingsDialogTitle">
+      <form method="dialog" id="settingsForm">
+        <h2 id="settingsDialogTitle">الإعدادات</h2>
+        <p class="dialog-sub">ديشا بيستخدمهم في الترحيب وفي تعليمات الإيجنتس.</p>
+        <label class="field">
+          <span>اسمك</span>
+          <input type="text" id="setUserName" autocomplete="given-name" />
+        </label>
+        <label class="field">
+          <span>اسم الشركة</span>
+          <input type="text" id="setCompany" autocomplete="organization" />
+        </label>
+        <label class="field">
+          <span>فولدر ستارتر Remotion (اختياري)</span>
+          <input type="text" id="setStarter" dir="ltr" placeholder="E:\work\tools\remotion-starter" />
+        </label>
+        <p class="dialog-sub" id="settingsNote">التغيير في الإيجنتس بيشتغل بعد ما تقفل ديشا وتفتحه تاني.</p>
+        <div class="dialog-actions">
+          <button type="submit" class="btn-primary" value="save">احفظ</button>
+          <button type="submit" class="btn" value="cancel" formnovalidate>إلغاء</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="dialog" id="projectDialog" aria-labelledby="projectDialogTitle">
+      <h2 id="projectDialogTitle">مشروع جديد</h2>
+      <p class="dialog-sub">اختار الفولدر اللي ديشا هيشتغل عليه.</p>
+      <div class="folder-roots" id="folderRoots"></div>
+      <input type="text" class="folder-path" id="folderPath" dir="ltr" aria-label="مسار الفولدر — الصق مسار واضغط Enter" title="الصق مسار واضغط Enter" />
+      <ul class="folder-list" id="folderList"></ul>
+      <label class="field">
+        <span>اسم المشروع</span>
+        <input type="text" id="projectName" />
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn-primary" id="folderChoose">اختار الفولدر ده</button>
+        <button type="button" class="btn" id="folderCancel">إلغاء</button>
+      </div>
+    </dialog>
+
+    <main class="main">
+      <div class="scroll" id="scroll">
+        <section class="welcome" id="welcome">
+          <img src="logo.png" alt="" class="welcome-logo" />
+          <h1 id="greeting">أهلاً</h1>
+          <p class="welcome-sub">عايز تعمل إيه النهاردة؟</p>
+          <div class="quickstart" id="quickstart" role="group" aria-label="ابدأ بسرعة"></div>
+        </section>
+        <div class="messages" id="messages" aria-live="polite"></div>
+      </div>
+
+      <form class="composer" id="composer">
+        <div id="permissions"></div>
+        <div class="composer-box">
+          <textarea id="input" rows="1" placeholder="اكتب لديشا..." aria-label="رسالتك"></textarea>
+          <div class="composer-bar">
+            <div class="pickers">
+              <div class="picker" id="agentPicker">
+                <button type="button" class="picker-btn" aria-haspopup="listbox" aria-expanded="false" title="الإيجنت (Shift+Tab للتبديل)">
+                  <span class="dot"></span><span class="picker-label">...</span><span class="chev" aria-hidden="true">▾</span>
+                </button>
+                <ul class="menu" role="listbox" hidden></ul>
+              </div>
+              <div class="picker" id="modelPicker">
+                <button type="button" class="picker-btn" aria-haspopup="listbox" aria-expanded="false" title="الموديل">
+                  <span class="picker-label">...</span><span class="chev" aria-hidden="true">▾</span>
+                </button>
+                <ul class="menu" role="listbox" hidden></ul>
+              </div>
+            </div>
+            <button type="submit" class="send" id="send" aria-label="إرسال">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hint">Enter للإرسال · Shift+Enter لسطر جديد · Shift+Tab لتبديل الإيجنت</div>
+      </form>
+    </main>
+  </div>
+  <script src="markdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,188 @@
+// Disha app server: starts a private OpenCode server, serves the Disha UI,
+// and proxies /api/* to OpenCode with the password added, so the browser
+// never sees it. No dependencies beyond Node itself.
+//
+// Used two ways: `node server.mjs` (dev, and the PowerShell launcher), and
+// imported by the Electron app (desktop/main.mjs), which passes its own paths.
+import http from "node:http";
+import net from "node:net";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { spawn, execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildConfig } from "./agents.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(HERE, "public");
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+};
+
+/** Where OpenCode lives: an explicit path, the copy bundled with the app, the npm global install, or PATH. */
+export function findOpencode(bundled) {
+  const exe = process.platform === "win32" ? "opencode.exe" : "opencode";
+  const candidates = [
+    process.env.DISHA_OPENCODE,
+    bundled,
+    path.join(HERE, "node_modules", "@opencode", "cli", "bin", exe),
+    path.join(process.env.APPDATA ?? "", "npm", "node_modules", "@opencode", "cli", "bin", exe),
+  ].filter(Boolean);
+  for (const c of candidates) if (fs.existsSync(c)) return c;
+  try {
+    const out = execFileSync(process.platform === "win32" ? "where" : "which", ["opencode"], { encoding: "utf8" });
+    const hit = out.split(/\r?\n/).find((l) => l.trim().endsWith(exe));
+    if (hit) return hit.trim();
+  } catch {}
+  return null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.unref();
+    s.on("error", reject);
+    s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  });
+}
+
+function readJson(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
+}
+
+/**
+ * Starts OpenCode and the Disha UI server.
+ * options: dataDir (settings + generated config), workspace (default project folder),
+ *          opencode (path to the binary), port (0 = any free port).
+ */
+export async function startServer(options = {}) {
+  const dataDir = options.dataDir ?? path.join(os.homedir(), ".disha");
+  fs.mkdirSync(dataDir, { recursive: true });
+  const settingsFile = path.join(dataDir, "settings.json");
+  const configFile = path.join(dataDir, "opencode.json");
+
+  const defaults = {
+    userName: "",
+    company: "",
+    remotionStarter: "",
+    workspace: options.workspace ?? path.join(os.homedir(), "Documents", "Disha"),
+  };
+  let settings = { ...defaults, ...readJson(settingsFile, {}) };
+  fs.mkdirSync(settings.workspace, { recursive: true });
+  const writeConfig = () => fs.writeFileSync(configFile, JSON.stringify(buildConfig(settings), null, 2));
+  writeConfig();
+
+  const ocExe = options.opencode ?? findOpencode();
+  if (!ocExe) throw new Error("OpenCode was not found. Install it with: npm i -g @opencode/cli");
+
+  const ocPort = await freePort();
+  const password = crypto.randomBytes(24).toString("hex");
+  const auth = "Basic " + Buffer.from("opencode:" + password).toString("base64");
+
+  const oc = spawn(ocExe, ["serve", "--port", String(ocPort), "--hostname", "127.0.0.1"], {
+    cwd: settings.workspace,
+    env: { ...process.env, OPENCODE_PASSWORD: password, OPENCODE_CONFIG: configFile },
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  let stopping = false;
+  const exited = new Promise((resolve) => oc.on("exit", (code) => resolve(code)));
+  exited.then((code) => { if (!stopping) options.onExit?.(code); });
+
+  function serveStatic(req, res) {
+    const url = new URL(req.url, "http://x");
+    let rel = decodeURIComponent(url.pathname);
+    if (rel === "/") rel = "/index.html";
+    const file = path.normalize(path.join(PUBLIC, rel));
+    if (!file.startsWith(PUBLIC)) { res.writeHead(403).end(); return; }
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(404).end("not found"); return; }
+      res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Cache-Control": "no-cache" });
+      res.end(data);
+    });
+  }
+
+  function proxy(req, res) {
+    const headers = { ...req.headers, authorization: auth, host: `127.0.0.1:${ocPort}` };
+    delete headers.origin;
+    delete headers.referer;
+    const up = http.request({ host: "127.0.0.1", port: ocPort, method: req.method, path: req.url, headers }, (upRes) => {
+      res.writeHead(upRes.statusCode ?? 502, upRes.headers);
+      upRes.pipe(res);
+    });
+    up.on("error", () => {
+      if (!res.headersSent) res.writeHead(502, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "opencode server not reachable" }));
+    });
+    // req "close" fires as soon as a GET body is read, so watch the response instead.
+    res.on("close", () => { if (!res.writableEnded) up.destroy(); });
+    req.pipe(up);
+  }
+
+  // Disha's own settings: name, company, starter folder. Agent changes need an OpenCode restart.
+  function settingsRoute(req, res) {
+    if (req.method === "GET") {
+      res.writeHead(200, { "Content-Type": TYPES[".json"] }).end(JSON.stringify(settings));
+      return;
+    }
+    if (req.method !== "PUT") { res.writeHead(405).end(); return; }
+    let body = "";
+    req.on("data", (c) => { body += c; if (body.length > 1e5) req.destroy(); });
+    req.on("end", () => {
+      try {
+        const next = JSON.parse(body);
+        for (const k of ["userName", "company", "remotionStarter"]) {
+          if (typeof next[k] === "string") settings[k] = next[k].trim().slice(0, 300);
+        }
+        fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
+        writeConfig();
+        res.writeHead(200, { "Content-Type": TYPES[".json"] }).end(JSON.stringify(settings));
+      } catch {
+        res.writeHead(400).end();
+      }
+    });
+  }
+
+  const server = http.createServer((req, res) => {
+    if (req.url === "/health") { res.writeHead(200).end("ok"); return; }
+    if (req.url === "/disha/settings") return settingsRoute(req, res);
+    if (req.url.startsWith("/api/")) return proxy(req, res);
+    return serveStatic(req, res);
+  });
+  const port = await new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(options.port ?? 0, "127.0.0.1", () => resolve(server.address().port));
+  });
+
+  return {
+    url: `http://127.0.0.1:${port}`,
+    settings: () => settings,
+    async stop() {
+      stopping = true;
+      server.close();
+      try { oc.kill(); } catch {}
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 3000))]);
+    },
+  };
+}
+
+// `node server.mjs`: dev mode and the PowerShell launcher. Fixed port, this repo's parent as the workspace.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const app = await startServer({
+    port: Number(process.env.DISHA_PORT ?? 4310),
+    workspace: process.env.DISHA_WORKSPACE ?? path.resolve(HERE, ".."),
+    onExit: (code) => { console.error(`opencode server exited (${code})`); process.exit(1); },
+  });
+  console.log(`Disha on ${app.url}`);
+  const stop = async () => { await app.stop(); process.exit(0); };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+}

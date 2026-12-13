@@ -1,0 +1,14 @@
+node_modules/
+app/dist/
+video/out/
+video/.remotion/
+.claude/
+*.log
+.env
+.env.*
+
+# local test output
+egypt-test-numbers.csv
+
+# the Remotion starter copy is project content with its own git history, not part of the app
+video/

@@ -1,0 +1,5 @@
+FROM qwen3:8b
+# RX 570 gives corrupted output through Ollama, so run on CPU only.
+PARAMETER num_gpu 0
+# OpenCode's system prompt and tools need far more than the 4096 default.
+PARAMETER num_ctx 16384

@@ -1,0 +1,905 @@
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    app: document.querySelector(".app"),
+    sessions: $("sessions"),
+    newChat: $("newChat"),
+    scroll: $("scroll"),
+    messages: $("messages"),
+    greeting: $("greeting"),
+    composer: $("composer"),
+    input: $("input"),
+    send: $("send"),
+    permissions: $("permissions"),
+  };
+
+  const AGENT_LABELS = { disha: "ديشا", video: "فيديو", marketing: "ماركتنج", vision: "رؤية", private: "خاص" };
+  const PROVIDER_LABELS ={ opencode: "سحابي مجاني", ollama: "لوكال على الجهاز" };
+  const TOOL_LABELS = { read: "قرا ملف", write: "كتب ملف", edit: "عدّل ملف", glob: "دوّر على ملفات", grep: "دوّر في الملفات", bash: "شغّل أمر", shell: "شغّل أمر", webfetch: "فتح صفحة", websearch: "دوّر على النت", todowrite: "قايمة مهام" };
+
+  const state = {
+    projects: [],
+    project: null,
+    agents: [],
+    models: [],
+    agent: null,
+    model: null,
+    sessionID: null,
+    sessions: [],
+    messages: [],
+    live: new Map(),
+    busy: false,
+    error: null,
+  };
+
+  // ---------- api ----------
+  async function api(method, path, body) {
+    const res = await fetch(path, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (!res.ok) throw new Error((data && (data.message || data.error || data.name)) || `HTTP ${res.status}`);
+    return data;
+  }
+  const agentName = (a) => AGENT_LABELS[a.id] || a.name || a.id;
+  const sameModel = (a, b) => a && b && a.id === b.id && a.providerID === b.providerID;
+  const modelRef = (m) => ({ id: m.modelID ?? m.id, providerID: m.providerID });
+
+  // ---------- dropdown ----------
+  function makePicker(root, { render, onPick }) {
+    const btn = root.querySelector(".picker-btn");
+    const menu = root.querySelector(".menu");
+    let items = [];
+    let active = -1;
+    const close = () => { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+    const open = () => {
+      document.querySelectorAll(".menu").forEach((m) => { if (m !== menu) m.hidden = true; });
+      fill();
+      menu.hidden = false;
+      btn.setAttribute("aria-expanded", "true");
+      active = Math.max(0, items.findIndex((it) => it.selected));
+      highlight();
+    };
+    const highlight = () => {
+      const lis = [...menu.querySelectorAll("li[data-i]")];
+      lis.forEach((li) => li.classList.toggle("active", +li.dataset.i === active));
+      lis.find((li) => +li.dataset.i === active)?.scrollIntoView({ block: "nearest" });
+    };
+    function fill() {
+      items = render();
+      menu.innerHTML = "";
+      let lastGroup = null;
+      items.forEach((it, i) => {
+        if (it.group && it.group !== lastGroup) {
+          lastGroup = it.group;
+          const g = document.createElement("li");
+          g.className = "menu-group";
+          g.textContent = it.group;
+          g.setAttribute("role", "presentation");
+          menu.appendChild(g);
+        }
+        const li = document.createElement("li");
+        li.dataset.i = i;
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", it.selected ? "true" : "false");
+        li.innerHTML = `${it.color ? '<span class="dot"></span>' : ""}<div><div class="item-name"></div>${it.desc ? '<div class="item-desc"></div>' : ""}</div>`;
+        if (it.color) li.querySelector(".dot").style.background = it.color;
+        li.querySelector(".item-name").textContent = it.name;
+        if (it.desc) li.querySelector(".item-desc").textContent = it.desc;
+        li.addEventListener("click", () => { close(); onPick(it.value); els.input.focus(); });
+        menu.appendChild(li);
+      });
+    }
+    btn.addEventListener("click", () => (menu.hidden ? open() : close()));
+    btn.addEventListener("keydown", (e) => {
+      if (menu.hidden) {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); open(); }
+        return;
+      }
+      if (e.key === "ArrowDown") { e.preventDefault(); active = Math.min(items.length - 1, active + 1); highlight(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); active = Math.max(0, active - 1); highlight(); }
+      else if (e.key === "Enter") { e.preventDefault(); const it = items[active]; close(); if (it) onPick(it.value); }
+      else if (e.key === "Escape") { e.preventDefault(); close(); }
+    });
+    document.addEventListener("click", (e) => { if (!root.contains(e.target)) close(); });
+    return {
+      setLabel(text, color) {
+        btn.querySelector(".picker-label").textContent = text;
+        const dot = btn.querySelector(".dot");
+        if (dot) dot.style.background = color || "var(--accent)";
+      },
+    };
+  }
+
+  const agentPicker = makePicker($("agentPicker"), {
+    render: () => state.agents.map((a) => ({ value: a.id, name: agentName(a), desc: (a.description || "").replace(/^[^—]*—\s*/, ""), color: a.color, selected: a.id === state.agent?.id })),
+    onPick: (id) => selectAgent(id),
+  });
+  const modelPicker = makePicker($("modelPicker"), {
+    render: () => state.models.map((m) => ({ value: m, name: m.name || m.modelID || m.id, group: PROVIDER_LABELS[m.providerID] || m.providerID, selected: sameModel(modelRef(m), state.model) })),
+    onPick: (m) => selectModel(modelRef(m)),
+  });
+
+  function modelName(ref) {
+    if (!ref) return "...";
+    const m = state.models.find((x) => sameModel(modelRef(x), ref));
+    return m?.name || ref.id;
+  }
+  function refreshPickers() {
+    agentPicker.setLabel(state.agent ? agentName(state.agent) : "...", state.agent?.color);
+    modelPicker.setLabel(modelName(state.model));
+    if (typeof renderQuickStart === "function" && $("quickstart")) renderQuickStart();
+  }
+
+  async function selectAgent(id) {
+    const agent = state.agents.find((a) => a.id === id);
+    if (!agent) return;
+    state.agent = agent;
+    if (agent.model) state.model = { id: agent.model.id, providerID: agent.model.providerID };
+    refreshPickers();
+    if (state.sessionID) {
+      try {
+        await api("POST", `/api/session/${state.sessionID}/agent`, { agent: agent.id });
+        if (state.model) await api("POST", `/api/session/${state.sessionID}/model`, { model: state.model });
+      } catch (e) { showError(e); }
+    }
+  }
+  async function selectModel(ref) {
+    state.model = ref;
+    refreshPickers();
+    if (state.sessionID) {
+      try { await api("POST", `/api/session/${state.sessionID}/model`, { model: ref }); } catch (e) { showError(e); }
+    }
+  }
+  function cycleAgent(step) {
+    if (!state.agents.length) return;
+    const i = state.agents.findIndex((a) => a.id === state.agent?.id);
+    const next = state.agents[(i + step + state.agents.length) % state.agents.length];
+    selectAgent(next.id);
+  }
+
+  // ---------- quick start ----------
+  const QUICK_START = [
+    { agent: "video", icon: "🎬", title: "فيديو برومو أو ريل", desc: "موشن جرافيك بـ Remotion", prompt: "عايز فيديو برومو مدته 15 ثانية عن " },
+    { agent: "marketing", icon: "✍️", title: "كابشن وبوستات", desc: "سوشيال، إعلانات، ترجمة", prompt: "اكتب لي 3 كابشنز لبوست عن " },
+    { agent: "disha", icon: "💻", title: "كود ومهام", desc: "ملفات المشروع، أوامر، مهام متكررة", prompt: "" },
+    { agent: "vision", icon: "🖼️", title: "صور وتصميمات", desc: "مراجعة تصميم أو قراية صورة", prompt: "" },
+    { agent: "private", icon: "🔒", title: "حاجة سرية", desc: "لوكال على جهازك، أبطأ", prompt: "" },
+  ];
+  function renderQuickStart() {
+    const box = $("quickstart");
+    box.innerHTML = "";
+    for (const q of QUICK_START) {
+      const a = state.agents.find((x) => x.id === q.agent);
+      if (!a) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "qs-card";
+      b.setAttribute("aria-pressed", String(state.agent?.id === a.id));
+      b.innerHTML = `<span class="qs-icon" aria-hidden="true"></span><span class="qs-title"></span><span class="qs-desc"></span><span class="qs-model"></span>`;
+      b.querySelector(".qs-icon").textContent = q.icon;
+      b.querySelector(".qs-title").textContent = q.title;
+      b.querySelector(".qs-desc").textContent = q.desc;
+      b.querySelector(".qs-model").textContent = a.model ? modelName(a.model) : "";
+      b.style.setProperty("--qs-color", a.color || "var(--accent)");
+      b.addEventListener("click", async () => {
+        await selectAgent(a.id);
+        renderQuickStart();
+        if (q.prompt && !els.input.value.trim()) els.input.value = q.prompt;
+        autosize();
+        updateSendButton();
+        els.input.focus();
+        els.input.setSelectionRange(els.input.value.length, els.input.value.length);
+      });
+      box.appendChild(b);
+    }
+  }
+
+  // ---------- projects & sessions ----------
+  const STORE = { added: "disha.projects.added", current: "disha.projects.current", collapsed: "disha.projects.collapsed" };
+  const readStore = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const writeStore = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const locQuery = (dir) => `location%5Bdirectory%5D=${encodeURIComponent(dir)}`;
+  const folderName = (dir) => String(dir || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || dir;
+  const projectName = (p) => p.name || folderName(p.canonical);
+
+  async function loadAgents(dir) {
+    const order = ["disha", "video", "marketing", "vision", "private"];
+    for (let i = 0; i < 15; i++) {
+      const res = await api("GET", `/api/agent?${locQuery(dir)}`);
+      const list = (res.data || []).filter((a) => !a.hidden && a.mode !== "subagent");
+      // the folder's config loads a moment after the first request: wait for our agents, not just any
+      if (list.some((a) => a.id === "disha") || (list.length && i >= 14)) {
+        const ours = list.filter((a) => order.includes(a.id));
+        state.agents = (ours.length ? ours : list).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 400)); // a folder seen for the first time loads its config
+    }
+  }
+
+  async function loadSessions() {
+    try {
+      const [projects, sessions] = await Promise.all([api("GET", "/api/project"), api("GET", "/api/session?limit=200&order=desc")]);
+      state.sessions = (sessions.data || []).filter((s) => !s.parentID && !s.time?.archived);
+      const used = new Set(state.sessions.map((s) => s.projectID));
+      const added = new Set(readStore(STORE.added, []));
+      state.projects = (Array.isArray(projects) ? projects : projects?.data || [])
+        .filter((p) => !p.time?.archived && (used.has(p.id) || added.has(p.id) || p.id === state.project?.id))
+        .sort((a, b) => (b.time?.active ?? 0) - (a.time?.active ?? 0));
+      const fresh = state.project && state.projects.find((p) => p.id === state.project.id);
+      if (fresh) state.project = fresh;
+      renderSessions();
+    } catch (e) { console.warn(e); }
+  }
+
+  function renderSessions() {
+    els.sessions.innerHTML = "";
+    const collapsed = new Set(readStore(STORE.collapsed, []));
+    for (const p of state.projects) {
+      const isCurrent = p.id === state.project?.id;
+      const open = !collapsed.has(p.id);
+      const group = document.createElement("div");
+      group.className = "project" + (isCurrent ? " current" : "");
+
+      const head = document.createElement("div");
+      head.className = "project-head";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "project-toggle";
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.title = p.canonical;
+      toggle.innerHTML = `<span class="chev" aria-hidden="true">${open ? "▾" : "◂"}</span><span class="project-name"></span>`;
+      toggle.querySelector(".project-name").textContent = projectName(p);
+      toggle.addEventListener("click", () => {
+        if (open) collapsed.add(p.id); else collapsed.delete(p.id);
+        writeStore(STORE.collapsed, [...collapsed]);
+        renderSessions();
+      });
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.className = "icon-btn";
+      rename.title = "غيّر اسم المشروع";
+      rename.setAttribute("aria-label", "غيّر اسم المشروع");
+      rename.textContent = "✎";
+      rename.addEventListener("click", () => renameProject(p));
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "icon-btn";
+      add.title = "محادثة جديدة في المشروع ده";
+      add.setAttribute("aria-label", "محادثة جديدة في المشروع ده");
+      add.textContent = "＋";
+      add.addEventListener("click", () => switchProject(p, true));
+      head.append(toggle, rename, add);
+      group.appendChild(head);
+
+      if (open) {
+        const list = document.createElement("div");
+        list.className = "project-sessions";
+        const mine = state.sessions.filter((s) => s.projectID === p.id);
+        if (!mine.length) {
+          const empty = document.createElement("div");
+          empty.className = "project-empty";
+          empty.textContent = "مفيش محادثات لسه";
+          list.appendChild(empty);
+        }
+        for (const s of mine) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "session-item";
+          b.textContent = s.title || "محادثة جديدة";
+          b.title = b.textContent;
+          if (s.id === state.sessionID) b.setAttribute("aria-current", "true");
+          b.addEventListener("click", () => openSession(s.id));
+          list.appendChild(b);
+        }
+        group.appendChild(list);
+      }
+      els.sessions.appendChild(group);
+    }
+  }
+
+  async function switchProject(p, startNewChat) {
+    const changed = p.id !== state.project?.id;
+    state.project = p;
+    writeStore(STORE.current, { id: p.id, canonical: p.canonical });
+    if (changed) {
+      try {
+        await loadAgents(p.canonical);
+        const keep = state.agents.find((a) => a.id === state.agent?.id) || state.agents[0];
+        state.agent = keep || null;
+        if (keep?.model) state.model = { id: keep.model.id, providerID: keep.model.providerID };
+        refreshPickers();
+      } catch (e) { showError(e); }
+    }
+    if (startNewChat) newChat();
+    else renderSessions();
+  }
+
+  async function renameProject(p) {
+    const name = window.prompt("اسم المشروع:", projectName(p));
+    if (name == null || !name.trim()) return;
+    try { await api("PATCH", `/api/project/${p.id}`, { name: name.trim() }); await loadSessions(); }
+    catch (e) { showError(e); }
+  }
+
+  async function openSession(id) {
+    const s = state.sessions.find((x) => x.id === id);
+    const p = s && state.projects.find((x) => x.id === s.projectID);
+    if (p && p.id !== state.project?.id) await switchProject(p, false);
+    state.sessionID = id;
+    state.live.clear();
+    state.error = null;
+    els.permissions.innerHTML = "";
+    if (s?.agent) { const a = state.agents.find((x) => x.id === s.agent); if (a) state.agent = a; }
+    if (s?.model) state.model = { id: s.model.id, providerID: s.model.providerID };
+    refreshPickers();
+    renderSessions();
+    await loadMessages();
+    state.busy = !!(s && s.time?.busy && (!s.time.idle || s.time.busy > s.time.idle));
+    renderAll();
+    scrollToBottom(true);
+    loadPermissions();
+  }
+  function newChat() {
+    state.sessionID = null;
+    state.messages = [];
+    state.live.clear();
+    state.busy = false;
+    state.error = null;
+    els.permissions.innerHTML = "";
+    renderSessions();
+    renderAll();
+    els.input.focus();
+  }
+
+  // ---------- folder picker ----------
+  const picker = { dialog: $("projectDialog"), path: $("folderPath"), list: $("folderList"), name: $("projectName"), roots: $("folderRoots"), current: null };
+
+  async function listFolder(dir) {
+    const res = await api("GET", `/api/fs/list?${locQuery(dir)}`);
+    return (res.data || []).filter((e) => e.type === "directory" && !/^\$|^System Volume Information/i.test(e.path)).map((e) => e.path.replace(/[\\/]+$/, ""));
+  }
+  async function browse(dir) {
+    if (/^[A-Za-z]:$/.test(dir)) dir += "\\"; // "E:" alone means E's current folder on Windows, not its root
+    picker.list.innerHTML = '<li class="folder-empty">بيحمّل...</li>';
+    try {
+      const folders = await listFolder(dir);
+      picker.current = dir;
+      picker.path.value = dir;
+      picker.name.value = folderName(dir);
+      picker.list.innerHTML = "";
+      const parent = dir.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "");
+      if (parent && parent !== dir.replace(/[\\/]+$/, "") && !/^[A-Za-z]:$/.test(dir.replace(/[\\/]+$/, ""))) folders.unshift("..");
+      if (!folders.length) picker.list.innerHTML = '<li class="folder-empty">مفيش فولدرات جوه ده</li>';
+      for (const f of folders) {
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "folder-item";
+        b.textContent = f === ".." ? "↰ رجوع" : "📁 " + f;
+        b.addEventListener("click", () => {
+          const base = dir.replace(/[\\/]+$/, "");
+          browse(f === ".." ? (/^[A-Za-z]:$/.test(parent) ? parent + "\\" : parent) : `${base}\\${f}`);
+        });
+        li.appendChild(b);
+        picker.list.appendChild(li);
+      }
+    } catch (e) {
+      picker.list.innerHTML = "";
+      const li = document.createElement("li");
+      li.className = "folder-empty";
+      li.textContent = "مش قادر أفتح الفولدر ده: " + (e.message || e);
+      picker.list.appendChild(li);
+    }
+  }
+  async function openProjectDialog() {
+    picker.roots.innerHTML = "";
+    const letters = ["C", "D", "E", "F", "G", "H"];
+    const found = await Promise.all(letters.map((d) => listFolder(`${d}:\\`).then(() => true, () => false)));
+    const roots = letters.filter((_, i) => found[i]).map((d) => `${d}:\\`);
+    for (const root of roots) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "root-btn";
+      b.textContent = root.slice(0, 2);
+      b.addEventListener("click", () => browse(root));
+      picker.roots.appendChild(b);
+    }
+    picker.dialog.showModal();
+    const fallback = settings.workspace || roots[0] || "C:\\";
+    browse(state.project?.canonical ? state.project.canonical.replace(/[\\/][^\\/]*$/, "") || fallback : fallback);
+  }
+  async function addProject() {
+    const dir = picker.current;
+    if (!dir) return;
+    try {
+      const loc = await api("GET", `/api/location?${locQuery(dir)}`);
+      const id = loc?.project?.id;
+      if (!id) throw new Error("OpenCode مرجّعش مشروع للفولدر ده");
+      const name = picker.name.value.trim();
+      if (name) await api("PATCH", `/api/project/${id}`, { name });
+      writeStore(STORE.added, [...new Set([...readStore(STORE.added, []), id])]);
+      picker.dialog.close();
+      await loadSessions();
+      const p = state.projects.find((x) => x.id === id) || { id, canonical: loc.project.canonical || dir, name, time: {} };
+      await switchProject(p, true);
+    } catch (e) { picker.dialog.close(); showError(e); }
+  }
+  picker.path.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); const v = picker.path.value.trim().replace(/^"|"$/g, ""); if (v) browse(v); }
+  });
+  $("addProject").addEventListener("click", openProjectDialog);
+  $("folderChoose").addEventListener("click", addProject);
+  $("folderCancel").addEventListener("click", () => picker.dialog.close());
+
+  // ---------- messages ----------
+  async function loadMessages() {
+    if (!state.sessionID) return;
+    const sid = state.sessionID;
+    const all = [];
+    let cursor = null;
+    for (let page = 0; page < 20; page++) {
+      const q = cursor ? `cursor=${encodeURIComponent(cursor)}` : "order=asc";
+      const res = await api("GET", `/api/session/${sid}/message?limit=100&${q}`);
+      all.push(...(res.data || []));
+      cursor = res.cursor?.next;
+      if (!cursor || !(res.data || []).length) break;
+    }
+    if (sid !== state.sessionID) return;
+    state.messages = all;
+    for (const m of all) state.live.delete(m.id);
+  }
+  let reloadTimer = null;
+  function reloadSoon() {
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(async () => { try { await loadMessages(); renderAll(); } catch (e) { console.warn(e); } }, 150);
+  }
+
+  function liveEntry(id, data) {
+    if (!state.live.has(id)) state.live.set(id, { id, type: "assistant", agent: data?.agent, model: data?.model, content: [], _live: true });
+    return state.live.get(id);
+  }
+  function livePart(entry, kind, key) {
+    let part = entry.content.find((p) => p.type === kind && p._key === key);
+    if (!part) { part = { type: kind, _key: key, text: "" }; entry.content.push(part); }
+    return part;
+  }
+
+  function onEvent(e) {
+    const d = e.data || {};
+    if (e.type === "session.renamed" || e.type === "session.created") { loadSessions(); }
+    if (d.sessionID !== state.sessionID) return;
+    const t = e.type;
+    if (/permission|form/.test(t)) loadPermissions();
+    switch (t) {
+      case "session.execution.started": state.busy = true; state.error = null; break;
+      case "session.step.started": liveEntry(d.assistantMessageID, d); break;
+      case "session.reasoning.delta": livePart(liveEntry(d.assistantMessageID), "reasoning", "r" + (d.ordinal ?? 0)).text += d.delta || ""; break;
+      case "session.text.delta": livePart(liveEntry(d.assistantMessageID), "text", "t" + (d.ordinal ?? 0)).text += d.delta || ""; break;
+      case "session.tool.input.started": {
+        const entry = liveEntry(d.assistantMessageID);
+        entry.content.push({ type: "tool", id: d.id, name: d.name, state: { status: "running" } });
+        break;
+      }
+      case "session.tool.called":
+      case "session.tool.success":
+      case "session.tool.failed":
+      case "session.tool.error": {
+        const entry = liveEntry(d.assistantMessageID);
+        const tool = entry.content.find((p) => p.type === "tool" && p.id === d.id);
+        if (tool) {
+          if (d.input) tool.state.input = d.input;
+          if (t === "session.tool.success") { tool.state.status = "completed"; tool.state.content = d.content; }
+          if (t === "session.tool.failed" || t === "session.tool.error") { tool.state.status = "error"; tool.state.error = d.error || d.message; }
+        }
+        break;
+      }
+      case "session.step.ended": reloadSoon(); break;
+      case "session.execution.succeeded":
+      case "session.execution.interrupted":
+        state.busy = false; reloadSoon(); loadSessions(); break;
+      case "session.execution.failed":
+        state.busy = false;
+        state.error = d.error?.message || d.message || d.error || "حصلت مشكلة والرد موقف.";
+        reloadSoon(); break;
+      default: return;
+    }
+    scheduleRender();
+  }
+
+  // ---------- rendering ----------
+  let renderQueued = false;
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => { renderQueued = false; renderAll(); });
+  }
+
+  function agentColor(id) { return state.agents.find((a) => a.id === id)?.color || "var(--accent)"; }
+  function agentLabel(id) { const a = state.agents.find((x) => x.id === id); return a ? agentName(a) : AGENT_LABELS[id] || id || "Disha"; }
+
+  function toolSummary(input) {
+    if (!input) return "";
+    return input.command || input.path || input.filePath || input.pattern || input.url || input.query || "";
+  }
+
+  function renderPart(part) {
+    if (part.type === "text") {
+      const div = document.createElement("div");
+      div.className = "md";
+      div.innerHTML = window.renderMarkdown(part.text);
+      return div;
+    }
+    if (part.type === "reasoning") {
+      if (!part.text?.trim()) return null;
+      const det = document.createElement("details");
+      det.className = "thinking";
+      det.innerHTML = `<summary>💭 بيفكّر</summary><div class="thinking-text"></div>`;
+      det.querySelector(".thinking-text").textContent = part.text;
+      return det;
+    }
+    if (part.type === "tool") {
+      const st = part.state || {};
+      const status = st.status === "completed" ? "done" : st.status === "error" ? "error" : "running";
+      const det = document.createElement("details");
+      det.className = "tool";
+      const label = TOOL_LABELS[part.name] || "استخدم أداة";
+      det.innerHTML = `<summary><span class="tool-state ${status}"></span><span></span><span class="tool-name" dir="ltr"></span></summary><pre></pre>`;
+      det.querySelector("summary span:nth-child(2)").textContent = label;
+      det.querySelector(".tool-name").textContent = [part.name, toolSummary(st.input)].filter(Boolean).join(" · ");
+      const output = Array.isArray(st.content) ? st.content.map((c) => c.text || "").join("\n") : "";
+      det.querySelector("pre").textContent = [st.input ? JSON.stringify(st.input, null, 2) : "", output, st.error ? String(st.error?.message || st.error) : ""].filter(Boolean).join("\n\n— — —\n\n");
+      return det;
+    }
+    return null;
+  }
+
+  function renderAll() {
+    const atBottom = els.scroll.scrollHeight - els.scroll.scrollTop - els.scroll.clientHeight < 80;
+    const list = [...state.messages, ...[...state.live.values()].filter((l) => !state.messages.some((m) => m.id === l.id))];
+    els.app.classList.toggle("has-chat", list.length > 0 || state.busy);
+    els.messages.innerHTML = "";
+    let group = null;
+    for (const m of list) {
+      if (m.type === "user") {
+        group = null;
+        const div = document.createElement("div");
+        div.className = "msg-user";
+        div.dir = "auto";
+        div.textContent = m.text ?? m.payload?.text ?? "";
+        els.messages.appendChild(div);
+      } else if (m.type === "assistant") {
+        if (!group) {
+          const wrap = document.createElement("div");
+          wrap.className = "msg-assistant";
+          wrap.innerHTML = `<img class="msg-avatar" src="logo.png" alt=""><div class="msg-body"><div class="msg-meta"><span class="dot"></span><span class="who"></span></div></div>`;
+          wrap.querySelector(".dot").style.background = agentColor(m.agent);
+          wrap.querySelector(".who").textContent = `${agentLabel(m.agent)}${m.model ? " · " + modelName(m.model) : ""}`;
+          els.messages.appendChild(wrap);
+          group = wrap.querySelector(".msg-body");
+        }
+        for (const p of m.content || []) { const node = renderPart(p); if (node) group.appendChild(node); }
+        if (m.error) { const err = document.createElement("div"); err.className = "error-box"; err.textContent = m.error.message || String(m.error); group.appendChild(err); }
+      } else if (m.type === "idle" && m.outcome === "failed") {
+        group = null;
+      }
+    }
+    if (state.busy) {
+      const typing = document.createElement("div");
+      typing.className = "typing";
+      typing.innerHTML = "<span></span><span></span><span></span>";
+      if (group) group.appendChild(typing);
+      else {
+        const wrap = document.createElement("div");
+        wrap.className = "msg-assistant";
+        wrap.innerHTML = `<img class="msg-avatar" src="logo.png" alt=""><div class="msg-body"></div>`;
+        wrap.querySelector(".msg-body").appendChild(typing);
+        els.messages.appendChild(wrap);
+      }
+    }
+    if (state.error) {
+      const err = document.createElement("div");
+      err.className = "error-box";
+      err.textContent = String(state.error);
+      els.messages.appendChild(err);
+    }
+    updateSendButton();
+    if (atBottom) scrollToBottom();
+  }
+  function scrollToBottom(force) {
+    requestAnimationFrame(() => { els.scroll.scrollTop = els.scroll.scrollHeight; });
+  }
+  function showError(e) {
+    state.error = e?.message || String(e);
+    renderAll();
+  }
+
+  // ---------- permissions & questions ----------
+  // Disha waits on these, so they must always be shown: permission requests and question forms.
+  let pendingTimer = null;
+  function watchPending() {
+    clearInterval(pendingTimer);
+    pendingTimer = setInterval(() => { if (state.busy) loadPermissions(); }, 3000);
+  }
+
+  async function loadPermissions() {
+    if (!state.sessionID) return;
+    const sid = state.sessionID;
+    try {
+      const [perms, forms] = await Promise.all([
+        api("GET", `/api/session/${sid}/permission`).catch(() => ({ data: [] })),
+        api("GET", `/api/session/${sid}/form`).catch(() => ({ data: [] })),
+      ]);
+      if (sid !== state.sessionID) return;
+      const shown = new Set([...els.permissions.children].map((n) => n.dataset.id));
+      const wanted = new Set([...(perms.data || []), ...(forms.data || [])].map((x) => x.id));
+      for (const node of [...els.permissions.children]) if (!wanted.has(node.dataset.id)) node.remove();
+      for (const p of perms.data || []) if (!shown.has(p.id)) els.permissions.appendChild(permissionCard(p));
+      for (const f of forms.data || []) if (!shown.has(f.id)) els.permissions.appendChild(formCard(f));
+    } catch (e) { console.warn("pending", e); }
+  }
+
+  function permissionCard(p) {
+    const box = document.createElement("div");
+    box.className = "permission";
+    box.dataset.id = p.id;
+    box.innerHTML = `<strong>ديشا محتاج إذنك</strong><pre></pre><div class="permission-actions"><button type="button" class="primary" data-d="once">اسمح مرة</button><button type="button" data-d="always">اسمح دايمًا</button><button type="button" data-d="reject">ارفض</button></div>`;
+    box.querySelector("pre").textContent = [p.message, `${p.action}: ${(p.resources || []).join(", ")}`].filter(Boolean).join("\n");
+    box.querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
+      try { await api("POST", `/api/session/${state.sessionID}/permission/${p.id}/reply`, { decision: b.dataset.d }); box.remove(); }
+      catch (e) { showError(e); }
+    }));
+    return box;
+  }
+
+  function formCard(f) {
+    const box = document.createElement("form");
+    box.className = "permission question";
+    box.dataset.id = f.id;
+    const title = document.createElement("strong");
+    title.textContent = !f.title || /^questions?$/i.test(f.title) ? "ديشا عنده سؤال" : f.title;
+    box.appendChild(title);
+    const answer = {};
+    const fields = (f.fields || []).filter((x) => !x.hidden);
+
+    for (const field of fields) {
+      const wrap = document.createElement("div");
+      wrap.className = "q-field";
+      if (field.title && (fields.length > 1 || field.title !== f.title)) {
+        const t = document.createElement("div");
+        t.className = "q-title";
+        t.textContent = field.title;
+        wrap.appendChild(t);
+      }
+      if (field.description) {
+        const d = document.createElement("div");
+        d.className = "q-desc";
+        d.textContent = field.description;
+        wrap.appendChild(d);
+      }
+      const options = field.options || [];
+      if (field.type === "external") {
+        const d = document.createElement("div");
+        d.className = "q-desc";
+        d.textContent = field.url;
+        wrap.appendChild(d);
+      } else if (field.type === "boolean" || (field.type === "string" && options.length)) {
+        const opts = field.type === "boolean" ? [{ value: true, label: "أيوه" }, { value: false, label: "لأ" }] : options;
+        const row = document.createElement("div");
+        row.className = "q-options";
+        for (const o of opts) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "q-option";
+          b.textContent = o.label;
+          if (o.description) b.title = o.description;
+          b.addEventListener("click", () => {
+            answer[field.key] = o.value;
+            row.querySelectorAll(".q-option").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+            if (fields.length === 1) submit();
+          });
+          row.appendChild(b);
+        }
+        wrap.appendChild(row);
+        if (field.type === "string" && field.custom !== false) {
+          const input = document.createElement("input");
+          input.className = "q-input";
+          input.placeholder = "أو اكتب إجابتك...";
+          input.addEventListener("input", () => { if (input.value.trim()) answer[field.key] = input.value.trim(); });
+          wrap.appendChild(input);
+        }
+      } else if (field.type === "multiselect") {
+        answer[field.key] = [...(field.default || [])];
+        const row = document.createElement("div");
+        row.className = "q-options";
+        for (const o of options) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "q-option";
+          b.textContent = o.label;
+          b.setAttribute("aria-pressed", String(answer[field.key].includes(o.value)));
+          b.addEventListener("click", () => {
+            const list = answer[field.key];
+            const i = list.indexOf(o.value);
+            if (i >= 0) list.splice(i, 1); else list.push(o.value);
+            b.setAttribute("aria-pressed", String(i < 0));
+          });
+          row.appendChild(b);
+        }
+        wrap.appendChild(row);
+      } else {
+        const input = document.createElement("input");
+        input.className = "q-input";
+        input.type = field.type === "number" || field.type === "integer" ? "number" : "text";
+        input.placeholder = field.placeholder || "اكتب إجابتك...";
+        if (field.default != null) { input.value = field.default; answer[field.key] = field.default; }
+        input.addEventListener("input", () => {
+          answer[field.key] = input.type === "number" ? Number(input.value) : input.value;
+        });
+        wrap.appendChild(input);
+      }
+      box.appendChild(wrap);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "permission-actions";
+    actions.innerHTML = `<button type="submit" class="primary">ابعت</button><button type="button" data-skip>تخطّي</button>`;
+    box.appendChild(actions);
+
+    async function submit() {
+      try {
+        await api("POST", `/api/session/${state.sessionID}/form/${f.id}/reply`, { answer });
+        box.remove();
+      } catch (e) { showError(e); }
+    }
+    box.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+    actions.querySelector("[data-skip]").addEventListener("click", async () => {
+      try {
+        await api("DELETE", `/api/session/${state.sessionID}/form/${f.id}?message=${encodeURIComponent("المستخدم تخطّى السؤال، كمّل باختيارك الأنسب.")}`);
+        box.remove();
+      } catch (e) { showError(e); }
+    });
+    return box;
+  }
+
+  // ---------- composer ----------
+  function updateSendButton() {
+    const empty = !els.input.value.trim();
+    els.send.classList.toggle("stop", state.busy && empty);
+    els.send.setAttribute("aria-label", state.busy && empty ? "إيقاف" : "إرسال");
+    els.send.innerHTML = state.busy && empty
+      ? '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    els.send.disabled = !state.busy && empty;
+  }
+  function autosize() {
+    els.input.style.height = "auto";
+    els.input.style.height = Math.min(els.input.scrollHeight, 220) + "px";
+  }
+
+  async function send() {
+    const text = els.input.value.trim();
+    if (!text) {
+      if (state.busy && state.sessionID) { try { await api("POST", `/api/session/${state.sessionID}/interrupt`); } catch (e) { showError(e); } }
+      return;
+    }
+    els.input.value = "";
+    autosize();
+    state.error = null;
+    try {
+      if (!state.sessionID) {
+        const res = await api("POST", "/api/session", { agent: state.agent?.id ?? null, model: state.model ?? null, location: state.project ? { directory: state.project.canonical } : null });
+        state.sessionID = res.data.id;
+        state.messages = [];
+        loadSessions();
+      }
+      state.messages.push({ id: "pending-" + Date.now(), type: "user", text });
+      state.busy = true;
+      renderAll();
+      scrollToBottom(true);
+      await api("POST", `/api/session/${state.sessionID}/prompt`, { text });
+    } catch (e) {
+      state.busy = false;
+      showError(e);
+    }
+  }
+
+  els.composer.addEventListener("submit", (e) => { e.preventDefault(); send(); });
+  els.input.addEventListener("input", () => { autosize(); updateSendButton(); });
+  els.input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Tab" && e.shiftKey && !e.target.closest?.(".menu")) { e.preventDefault(); cycleAgent(1); }
+  });
+  els.newChat.addEventListener("click", newChat);
+
+  // ---------- events ----------
+  function connectEvents() {
+    const es = new EventSource("/api/event");
+    es.onmessage = (msg) => { try { onEvent(JSON.parse(msg.data)); } catch {} };
+    es.onerror = () => { es.close(); setTimeout(connectEvents, 2000); };
+  }
+
+  // ---------- start ----------
+  async function waitForServer() {
+    for (let i = 0; i < 180; i++) {
+      try { await api("GET", "/api/info"); return; } catch {
+        if (i === 2) els.greeting.textContent = "ديشا بيصحى...";
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+    throw new Error("سيرفر ديشا مش راضي يشتغل.");
+  }
+
+  // ---------- settings ----------
+  let settings = { userName: "", company: "", remotionStarter: "", workspace: "" };
+  function greet() {
+    const h = new Date().getHours();
+    const part = h < 12 ? "صباح الخير" : "مساء الخير";
+    els.greeting.textContent = settings.userName ? `${part} يا ${settings.userName}` : part;
+  }
+  async function loadSettings() {
+    try { settings = { ...settings, ...(await api("GET", "/disha/settings")) }; } catch {}
+  }
+  function openSettings() {
+    const d = $("settingsDialog");
+    $("setUserName").value = settings.userName || "";
+    $("setCompany").value = settings.company || "";
+    $("setStarter").value = settings.remotionStarter || "";
+    d.showModal();
+    $("setUserName").focus();
+  }
+  $("openSettings").addEventListener("click", openSettings);
+  $("settingsDialog").addEventListener("close", async () => {
+    if ($("settingsDialog").returnValue !== "save") return;
+    try {
+      settings = await api("PUT", "/disha/settings", {
+        userName: $("setUserName").value,
+        company: $("setCompany").value,
+        remotionStarter: $("setStarter").value,
+      });
+      greet();
+    } catch (e) { showError(e); }
+  });
+
+  async function init() {
+    greet();
+    updateSendButton();
+    try {
+      await waitForServer();
+      await loadSettings();
+      greet();
+      if (!settings.userName) openSettings(); // first run: ask for a name once
+      const loc = await api("GET", "/api/location");
+      let models = await api("GET", "/api/model");
+      // right after OpenCode starts the model catalog can still be empty: give it a few seconds
+      for (let i = 0; i < 20 && !(models.data || []).length; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        models = await api("GET", "/api/model");
+      }
+      state.models = (models.data || [])
+        .filter((m) => !m.type || m.type === "chat")
+        .sort((a, b) => (a.providerID === b.providerID ? 0 : a.providerID === "opencode" ? -1 : 1));
+      // start in the last project used, else the Disha folder itself
+      const saved = readStore(STORE.current, null);
+      const home = loc?.project ? { id: loc.project.id, canonical: loc.project.canonical || loc.directory, time: {} } : null;
+      state.project = saved?.id ? saved : home;
+      await loadSessions();
+      if (state.project && !state.projects.some((p) => p.id === state.project.id)) state.project = home;
+      await loadAgents(state.project?.canonical || loc.directory);
+      await selectAgent(state.agents[0]?.id);
+      connectEvents();
+      watchPending();
+      renderSessions();
+      renderAll();
+      els.input.focus();
+    } catch (e) { showError(e); }
+  }
+  init();
+})();

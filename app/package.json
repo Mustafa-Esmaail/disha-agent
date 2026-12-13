@@ -1,0 +1,54 @@
+{
+  "name": "disha",
+  "productName": "Disha",
+  "version": "0.1.0",
+  "description": "ديشا — مساعد ذكاء اصطناعي محلي للمهام المتكررة والفيديو والماركتنج، مبني على OpenCode",
+  "author": "Mustafa El-Shrief",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "serve": "node server.mjs",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "@opencode/cli": "2.5.1"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.disha.agent",
+    "productName": "Disha",
+    "artifactName": "Disha-Setup-${version}.${ext}",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": [
+      "server.mjs",
+      "agents.mjs",
+      "public/**",
+      "desktop/**",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "extraResources": [
+      { "from": "node_modules/@opencode/cli/bin/opencode.exe", "to": "opencode/opencode.exe" },
+      { "from": "build/icon.ico", "to": "icon.ico" }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Disha",
+      "installerLanguages": ["ar_SA", "en_US"],
+      "language": "1025"
+    }
+  }
+}

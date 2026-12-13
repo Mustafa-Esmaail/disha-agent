@@ -1,0 +1,63 @@
+/* Disha theme: every shared value lives here. */
+:root {
+  --font-ui: "Segoe UI", "Noto Sans Arabic", Tahoma, system-ui, sans-serif;
+  --font-mono: "Cascadia Code", Consolas, "Courier New", monospace;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 28px;
+  --leading: 1.75;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-full: 999px;
+
+  --sidebar-width: 264px;
+  --content-width: 760px;
+
+  --brand-orange: #ff7a45;
+  --brand-purple: #7c3aed;
+  --brand-gradient: linear-gradient(135deg, var(--brand-orange), var(--brand-purple));
+
+  /* light */
+  --bg: #faf9f5;
+  --bg-sidebar: #f2f0e8;
+  --surface: #ffffff;
+  --surface-hover: #ebe8de;
+  --border: #e3dfd3;
+  --text: #1f1e1b;
+  --text-muted: #6f6b62;
+  --user-bubble: #efece3;
+  --code-bg: #f3f1ea;
+  --accent: var(--brand-orange);
+  --danger: #c2410c;
+  --shadow: 0 2px 12px rgb(0 0 0 / 0.06);
+  --focus: 0 0 0 3px rgb(255 122 69 / 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #262624;
+    --bg-sidebar: #1f1e1d;
+    --surface: #30302e;
+    --surface-hover: #3a3936;
+    --border: #3e3d39;
+    --text: #ecebe6;
+    --text-muted: #a09d94;
+    --user-bubble: #141413;
+    --code-bg: #1d1d1b;
+    --danger: #fb923c;
+    --shadow: 0 2px 16px rgb(0 0 0 / 0.35);
+  }
+}
