@@ -12,3 +12,6 @@ egypt-test-numbers.csv
 
 # the Remotion starter copy is project content with its own git history, not part of the app
 video/
+
+# files uploaded in chats
+attachments/

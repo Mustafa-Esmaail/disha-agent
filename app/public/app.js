@@ -578,7 +578,15 @@
         const div = document.createElement("div");
         div.className = "msg-user";
         div.dir = "auto";
-        div.textContent = m.text ?? m.payload?.text ?? "";
+        // hide the "[ملف مرفق: path]" lines we add for the agent; the chips show them instead
+        div.textContent = (m.text ?? m.payload?.text ?? "").replace(/\n*\[ملف مرفق: [^\]]+\]/g, "").trim();
+        const files = m.files || [];
+        if (files.length) {
+          const row = document.createElement("div");
+          row.className = "msg-files";
+          for (const f of files) row.appendChild(messageFile(f));
+          div.appendChild(row);
+        }
         els.messages.appendChild(div);
       } else if (m.type === "assistant") {
         if (!group) {
@@ -776,7 +784,7 @@
 
   // ---------- composer ----------
   function updateSendButton() {
-    const empty = !els.input.value.trim();
+    const empty = !els.input.value.trim() && !attachments.length;
     els.send.classList.toggle("stop", state.busy && empty);
     els.send.setAttribute("aria-label", state.busy && empty ? "إيقاف" : "إرسال");
     els.send.innerHTML = state.busy && empty
@@ -790,30 +798,181 @@
   }
 
   async function send() {
-    const text = els.input.value.trim();
-    if (!text) {
+    let text = els.input.value.trim();
+    const pending = [...attachments];
+    if (!text && !pending.length) {
       if (state.busy && state.sessionID) { try { await api("POST", `/api/session/${state.sessionID}/interrupt`); } catch (e) { showError(e); } }
       return;
     }
+    if (pending.some((a) => a.status === "uploading")) { showError(new Error("استنى لحد ما الملفات تخلص رفع.")); return; }
+    if (!text) text = pending.length === 1 ? "اتفضل الملف ده." : "اتفضل الملفات دي.";
     els.input.value = "";
     autosize();
     state.error = null;
     try {
+      await ensureModelSees(pending);
       if (!state.sessionID) {
         const res = await api("POST", "/api/session", { agent: state.agent?.id ?? null, model: state.model ?? null, location: state.project ? { directory: state.project.canonical } : null });
         state.sessionID = res.data.id;
         state.messages = [];
         loadSessions();
       }
-      state.messages.push({ id: "pending-" + Date.now(), type: "user", text });
+      // documents were saved in the project: tell the agent where, so it reads them with its tools
+      const docs = pending.filter((a) => a.path);
+      const fullText = docs.length ? `${text}\n\n${docs.map((d) => `[ملف مرفق: ${d.path}]`).join("\n")}` : text;
+      const files = pending.map((a) => ({ uri: a.uri, name: a.name }));
+      clearAttachments();
+      state.messages.push({ id: "pending-" + Date.now(), type: "user", text: fullText, files: pending.map((a) => ({ name: a.name, mime: a.mime, preview: a.preview })) });
       state.busy = true;
       renderAll();
       scrollToBottom(true);
-      await api("POST", `/api/session/${state.sessionID}/prompt`, { text });
+      await api("POST", `/api/session/${state.sessionID}/prompt`, files.length ? { text: fullText, files } : { text: fullText });
     } catch (e) {
       state.busy = false;
       showError(e);
     }
+  }
+
+  // A file shown inside a sent message: images as thumbnails, everything else as a chip.
+  function messageFile(f) {
+    const mime = f.mime || "";
+    const src = f.preview || (mime.startsWith("image/") && f.data ? `data:${mime};base64,${f.data}` : "");
+    if (src) {
+      const img = document.createElement("img");
+      img.className = "msg-image";
+      img.src = src;
+      img.alt = f.name || "";
+      return img;
+    }
+    const chip = document.createElement("span");
+    chip.className = "attach-chip";
+    chip.textContent = `${fileIcon(mime)} ${f.name || "ملف"}`;
+    return chip;
+  }
+
+  // ---------- attachments ----------
+  // Images, audio and video go inline (data: URL) so the model sees them. Everything else is
+  // saved to <project>/attachments/ and attached as a file: URL the agent can open.
+  const MAX_FILE = 20 * 1024 * 1024;
+  const INLINE = /^(image|audio|video)\//;
+  let attachments = [];
+  const fileInput = $("fileInput");
+  $("attachBtn").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => { addFiles(fileInput.files); fileInput.value = ""; });
+
+  const composerBox = $("composerBox");
+  ["dragenter", "dragover"].forEach((t) => document.addEventListener(t, (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
+    e.preventDefault();
+    composerBox.classList.add("dropping");
+  }));
+  ["dragleave", "drop"].forEach((t) => document.addEventListener(t, (e) => {
+    if (t === "dragleave" && e.relatedTarget) return;
+    composerBox.classList.remove("dropping");
+  }));
+  document.addEventListener("drop", (e) => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    addFiles(e.dataTransfer.files);
+  });
+  els.input.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (!files.length) return;
+    e.preventDefault();
+    addFiles(files.map((f, i) => (f.name && f.name !== "image.png") ? f : new File([f], `screenshot-${Date.now()}-${i + 1}.${(f.type.split("/")[1] || "png")}`, { type: f.type })));
+  });
+
+  const readDataUrl = (file) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+
+  async function addFiles(list) {
+    // copy first: a FileList from the input empties when the input is reset
+    for (const file of [...list]) {
+      if (file.size > MAX_FILE) { showError(new Error(`"${file.name}" أكبر من 20 ميجا.`)); continue; }
+      const a = { id: crypto.randomUUID(), name: file.name || "file", mime: file.type || "application/octet-stream", size: file.size, status: "uploading" };
+      attachments.push(a);
+      renderAttachments();
+      try {
+        if (INLINE.test(a.mime)) {
+          a.uri = await readDataUrl(file);
+          if (a.mime.startsWith("image/")) a.preview = a.uri;
+        } else {
+          const dir = state.project?.canonical || settings.workspace || "";
+          const res = await fetch(`/disha/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(a.name)}`, { method: "POST", body: file });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+          a.uri = data.uri;
+          a.path = data.path;
+        }
+        a.status = "ready";
+      } catch (e) {
+        attachments = attachments.filter((x) => x !== a);
+        showError(new Error(`مش قادر أرفع "${a.name}": ${e.message || e}`));
+      }
+      renderAttachments();
+    }
+    els.input.focus();
+    updateSendButton();
+  }
+
+  function clearAttachments() { attachments = []; renderAttachments(); }
+
+  function fileIcon(mime) {
+    if (mime.startsWith("image/")) return "🖼️";
+    if (mime.startsWith("video/")) return "🎬";
+    if (mime.startsWith("audio/")) return "🎵";
+    if (mime.includes("pdf")) return "📕";
+    if (/sheet|excel|csv/.test(mime)) return "📊";
+    return "📄";
+  }
+
+  function renderAttachments() {
+    const box = $("attachments");
+    box.hidden = !attachments.length;
+    box.innerHTML = "";
+    for (const a of attachments) {
+      const chip = document.createElement("div");
+      chip.className = "attach-chip" + (a.status === "uploading" ? " uploading" : "");
+      if (a.preview) {
+        const img = document.createElement("img");
+        img.src = a.preview;
+        img.alt = "";
+        chip.appendChild(img);
+      } else {
+        const i = document.createElement("span");
+        i.className = "attach-icon";
+        i.textContent = fileIcon(a.mime);
+        chip.appendChild(i);
+      }
+      const name = document.createElement("span");
+      name.className = "attach-name";
+      name.textContent = a.status === "uploading" ? `${a.name} ...` : a.name;
+      name.title = a.path || a.name;
+      chip.appendChild(name);
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "attach-remove";
+      x.setAttribute("aria-label", `شيل ${a.name}`);
+      x.textContent = "×";
+      x.addEventListener("click", () => { attachments = attachments.filter((y) => y !== a); renderAttachments(); updateSendButton(); });
+      chip.appendChild(x);
+      box.appendChild(chip);
+    }
+  }
+
+  // If the chosen model can't see what's attached, move to an agent whose model can.
+  async function ensureModelSees(list) {
+    const kinds = new Set(list.filter((a) => INLINE.test(a.mime)).map((a) => a.mime.split("/")[0]));
+    if (!kinds.size) return;
+    const caps = (ref) => state.models.find((m) => sameModel(modelRef(m), ref))?.capabilities?.input || [];
+    if ([...kinds].every((k) => caps(state.model).includes(k))) return;
+    const agent = state.agents.find((a) => a.model && [...kinds].every((k) => caps(a.model).includes(k)));
+    if (!agent) throw new Error("مفيش موديل عندك بيفهم نوع الملف ده.");
+    await selectAgent(agent.id);
   }
 
   els.composer.addEventListener("submit", (e) => { e.preventDefault(); send(); });

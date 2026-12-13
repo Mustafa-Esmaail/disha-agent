@@ -175,8 +175,46 @@ export async function startServer(options = {}) {
     });
   }
 
+  // Documents go into the project folder (attachments/) so the agent can read them with its
+  // own tools; images and media are sent inline by the page instead.
+  const MAX_UPLOAD = 20 * 1024 * 1024;
+  function uploadRoute(req, res) {
+    if (req.method !== "POST") { res.writeHead(405).end(); return; }
+    const url = new URL(req.url, "http://x");
+    const dir = url.searchParams.get("dir") || settings.workspace;
+    const name = path.basename(url.searchParams.get("name") || "file").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 120) || "file";
+    if (!path.isAbsolute(dir) || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+      res.writeHead(400, { "Content-Type": TYPES[".json"] }).end(JSON.stringify({ error: "project folder not found" }));
+      return;
+    }
+    const target = path.join(dir, "attachments");
+    fs.mkdirSync(target, { recursive: true });
+    // never overwrite: name.ext, name (2).ext, ...
+    const ext = path.extname(name);
+    const stem = name.slice(0, name.length - ext.length);
+    let file = path.join(target, name);
+    for (let i = 2; fs.existsSync(file); i++) file = path.join(target, `${stem} (${i})${ext}`);
+    let size = 0;
+    const out = fs.createWriteStream(file);
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_UPLOAD && !res.headersSent) {
+        res.writeHead(413, { "Content-Type": TYPES[".json"], Connection: "close" }).end(JSON.stringify({ error: "file is over 20 MB" }));
+        req.unpipe(out);
+        out.destroy();
+        fs.rm(file, { force: true }, () => {});
+      }
+    });
+    req.pipe(out);
+    out.on("finish", () => {
+      if (res.headersSent) return;
+      res.writeHead(200, { "Content-Type": TYPES[".json"] }).end(JSON.stringify({ path: file, uri: pathToFileURL(file).href, size }));
+    });
+  }
+
   const server = http.createServer((req, res) => {
     if (req.url === "/health") { res.writeHead(200).end("ok"); return; }
+    if (req.url.startsWith("/disha/upload")) return uploadRoute(req, res);
     if (req.url === "/disha/settings") return settingsRoute(req, res);
     if (req.url.startsWith("/api/")) return proxy(req, res);
     return serveStatic(req, res);

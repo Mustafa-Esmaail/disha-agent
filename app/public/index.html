@@ -142,10 +142,13 @@
 
       <form class="composer" id="composer">
         <div id="permissions"></div>
-        <div class="composer-box">
+        <div class="composer-box" id="composerBox">
+          <div class="attachments" id="attachments" hidden></div>
           <textarea id="input" rows="1" placeholder="اكتب لديشا..." aria-label="رسالتك"></textarea>
           <div class="composer-bar">
             <div class="pickers">
+              <button type="button" class="attach-btn" id="attachBtn" title="ارفع ملف أو صورة (أو اسحبها هنا، أو الصق صورة)" aria-label="ارفع ملف">📎</button>
+              <input type="file" id="fileInput" multiple hidden />
               <div class="picker" id="agentPicker">
                 <button type="button" class="picker-btn" aria-haspopup="listbox" aria-expanded="false" title="الإيجنت (Shift+Tab للتبديل)">
                   <span class="dot"></span><span class="picker-label">...</span><span class="chev" aria-hidden="true">▾</span>
@@ -164,7 +167,7 @@
             </button>
           </div>
         </div>
-        <div class="hint">Enter للإرسال · Shift+Enter لسطر جديد · Shift+Tab لتبديل الإيجنت</div>
+        <div class="hint">Enter للإرسال · Shift+Enter لسطر جديد · Shift+Tab لتبديل الإيجنت · 📎 أو اسحب ملف أو الصق صورة</div>
       </form>
     </main>
   </div>

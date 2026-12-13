@@ -1,7 +1,7 @@
 {
   "name": "disha",
   "productName": "Disha",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "ديشا — مساعد ذكاء اصطناعي محلي للمهام المتكررة والفيديو والماركتنج، مبني على OpenCode",
   "author": "Mustafa El-Shrief",
   "license": "MIT",
@@ -24,7 +24,10 @@
     "appId": "com.disha.agent",
     "productName": "Disha",
     "artifactName": "Disha-Setup-${version}.${ext}",
-    "directories": { "output": "dist", "buildResources": "build" },
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
     "files": [
       "server.mjs",
       "agents.mjs",
@@ -34,8 +37,14 @@
       "!node_modules/**"
     ],
     "extraResources": [
-      { "from": "node_modules/@opencode/cli/bin/opencode.exe", "to": "opencode/opencode.exe" },
-      { "from": "build/icon.ico", "to": "icon.ico" }
+      {
+        "from": "node_modules/@opencode/cli/bin/opencode.exe",
+        "to": "opencode/opencode.exe"
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
     ],
     "win": {
       "target": "nsis",
@@ -47,7 +56,10 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "Disha",
-      "installerLanguages": ["ar_SA", "en_US"],
+      "installerLanguages": [
+        "ar_SA",
+        "en_US"
+      ],
       "language": "1025"
     }
   }
