@@ -85,6 +85,8 @@ async function boot() {
     if (!opencode) throw new Error("OpenCode مش موجود. سطّبه بالأمر: npm i -g @opencode/cli");
     server = await startServer({
       dataDir: app.getPath("userData"),
+      port: 47310,
+      portFallback: true,
       opencode,
       onExit: (code) => {
         if (quitting) return;

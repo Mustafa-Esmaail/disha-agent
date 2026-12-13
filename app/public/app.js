@@ -503,10 +503,17 @@
       case "session.execution.succeeded":
       case "session.execution.interrupted":
         state.busy = false; reloadSoon(); loadSessions(); break;
-      case "session.execution.failed":
+      case "session.execution.failed": {
         state.busy = false;
-        state.error = d.error?.message || d.message || d.error || "حصلت مشكلة والرد موقف.";
+        const msg = String(d.error?.message || d.message || d.error || "");
+        if (isLimitError(msg)) {
+          recordLimit(state.model, msg);
+          state.error = `${modelName(state.model)} وصل للحد بتاعه دلوقتي. اختار موديل تاني من القايمة وكمّل.`;
+        } else {
+          state.error = msg || "حصلت مشكلة والرد موقف.";
+        }
         reloadSoon(); break;
+      }
       default: return;
     }
     scheduleRender();
@@ -835,6 +842,160 @@
       }
     }
     throw new Error("سيرفر ديشا مش راضي يشتغل.");
+  }
+
+  // ---------- usage ----------
+  // Free OpenCode models publish no quota, so limits are learned: each time a model refuses
+  // with a rate-limit error, Disha records when, and the Usage tab shows it.
+  const LIMITS_KEY = "disha.limits";
+  const isLimitError = (msg) => /\b429\b|rate.?limit|too many requests|quota|usage limit|limit (reached|exceeded)/i.test(msg);
+  const modelKey = (ref) => ref ? `${ref.providerID}/${ref.id}` : "";
+  function recordLimit(ref, message) {
+    if (!ref) return;
+    const all = readStore(LIMITS_KEY, {});
+    all[modelKey(ref)] = { at: Date.now(), message: message.slice(0, 300) };
+    writeStore(LIMITS_KEY, all);
+  }
+  const fmtNum = (n) => new Intl.NumberFormat("ar-EG", { notation: n >= 10000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(n || 0);
+  const fmtWhen = (ms) => new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms));
+  function fmtAgo(ms) {
+    const min = Math.round((Date.now() - ms) / 60000);
+    if (min < 1) return "من دقيقة";
+    if (min < 60) return `من ${fmtNum(min)} دقيقة`;
+    const h = Math.round(min / 60);
+    if (h < 24) return `من ${fmtNum(h)} ساعة`;
+    return fmtWhen(ms);
+  }
+
+  let usageDays = 1;
+  function openUsage() {
+    $("usageView").hidden = false;
+    document.querySelector(".app").classList.add("show-usage");
+    loadUsage();
+  }
+  function closeUsage() {
+    $("usageView").hidden = true;
+    document.querySelector(".app").classList.remove("show-usage");
+    els.input.focus();
+  }
+  $("openUsage").addEventListener("click", openUsage);
+  $("closeUsage").addEventListener("click", closeUsage);
+  document.querySelectorAll(".usage-range button").forEach((b) => b.addEventListener("click", () => {
+    usageDays = Number(b.dataset.days);
+    document.querySelectorAll(".usage-range button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    loadUsage();
+  }));
+
+  async function loadUsage() {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - (usageDays - 1));
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const loc = state.project?.canonical ? `&${locQuery(state.project.canonical)}` : "";
+    $("usageCards").innerHTML = `<p class="usage-note">بيحمّل...</p>`;
+    try {
+      const [stats, limits] = await Promise.all([
+        api("GET", `/api/experimental/session/stats?from=${start.getTime()}&to=${Date.now()}&timezone=${encodeURIComponent(tz)}&tools=summary`),
+        api("GET", `/api/experimental/usage/limits?${loc.slice(1)}`).catch(() => ({ data: null })),
+      ]);
+      renderUsage(stats.data, limits.data);
+    } catch (e) {
+      $("usageCards").innerHTML = "";
+      const p = document.createElement("p");
+      p.className = "usage-note";
+      p.textContent = "مش قادر أجيب الاستخدام: " + (e.message || e);
+      $("usageCards").appendChild(p);
+    }
+  }
+
+  function renderUsage(s, limits) {
+    const tokensIn = (s.tokens.input || 0) + (s.tokens.cache?.read || 0);
+    const cards = [
+      ["رسايلك", s.prompts],
+      ["ردود الموديلات", s.steps],
+      ["توكنز داخلة", tokensIn],
+      ["توكنز طالعة", (s.tokens.output || 0) + (s.tokens.reasoning || 0)],
+      ["أدوات اتشغّلت", s.tools?.totals?.calls ?? 0],
+      ["التكلفة", null, s.cost ? `$${s.cost.toFixed(2)}` : "مجاني"],
+    ];
+    const box = $("usageCards");
+    box.innerHTML = "";
+    for (const [label, n, text] of cards) {
+      const c = document.createElement("div");
+      c.className = "usage-card";
+      c.innerHTML = `<span class="usage-num"></span><span class="usage-label"></span>`;
+      c.querySelector(".usage-num").textContent = text ?? fmtNum(n);
+      c.querySelector(".usage-label").textContent = label;
+      box.appendChild(c);
+    }
+
+    // one row per model: OpenCode reports a model with and without a variant separately
+    const rows = new Map();
+    for (const m of s.models || []) {
+      const key = `${m.model.providerID}/${m.model.id}`;
+      const r = rows.get(key) || { ref: { id: m.model.id, providerID: m.model.providerID }, steps: 0, input: 0, output: 0 };
+      r.steps += m.steps;
+      r.input += (m.tokens.input || 0) + (m.tokens.cache?.read || 0);
+      r.output += (m.tokens.output || 0) + (m.tokens.reasoning || 0);
+      rows.set(key, r);
+    }
+    const hits = readStore(LIMITS_KEY, {});
+    for (const key of Object.keys(hits)) if (!rows.has(key)) {
+      const [providerID, ...rest] = key.split("/");
+      rows.set(key, { ref: { providerID, id: rest.join("/") }, steps: 0, input: 0, output: 0 });
+    }
+    const body = $("usageModels");
+    body.innerHTML = "";
+    const sorted = [...rows.entries()].sort((a, b) => b[1].steps - a[1].steps);
+    if (!sorted.length) body.innerHTML = `<tr><td colspan="5" class="usage-empty">مفيش استخدام في الفترة دي.</td></tr>`;
+    for (const [key, r] of sorted) {
+      const tr = document.createElement("tr");
+      const hit = hits[key];
+      const cells = [modelName(r.ref), fmtNum(r.steps), fmtNum(r.input), fmtNum(r.output), hit ? fmtAgo(hit.at) : "—"];
+      for (const v of cells) { const td = document.createElement("td"); td.textContent = v; tr.appendChild(td); }
+      if (hit) { tr.lastChild.className = "usage-hit"; tr.lastChild.title = hit.message; }
+      body.appendChild(tr);
+    }
+
+    const lim = $("usageLimits");
+    lim.innerHTML = "";
+    const meters = limits ? [
+      ...(limits.go ? [["كل 5 ساعات", limits.go.rolling], ["أسبوعي", limits.go.weekly], ["شهري", limits.go.monthly]] : []),
+      ...(limits.budgets || []).map((b) => [b.id, { percent: b.limit ? Math.min(100, (b.spent / b.limit) * 100) : 0, resetsAt: b.resetsAt, limited: b.spent >= b.limit }]),
+    ] : [];
+    if (meters.length) {
+      for (const [label, m] of meters) {
+        const row = document.createElement("div");
+        row.className = "usage-meter";
+        row.innerHTML = `<div class="usage-meter-top"><span></span><span></span></div><div class="bar"><span></span></div>`;
+        const [l, r] = row.querySelectorAll(".usage-meter-top span");
+        l.textContent = label;
+        r.textContent = `${fmtNum(Math.round(m.percent))}%` + (m.resetsAt ? ` · بيتجدد ${fmtWhen(m.resetsAt)}` : "");
+        row.querySelector(".bar span").style.width = `${m.percent}%`;
+        if (m.limited) row.classList.add("limited");
+        lim.appendChild(row);
+      }
+    } else {
+      const p = document.createElement("p");
+      p.className = "usage-note";
+      p.textContent = "الموديلات المجانية في OpenCode مش بتعلن الحد بتاعها، وغالبًا بيكون عدد طلبات في الساعة أو اليوم. ديشا بيسجّل كل مرة موديل يقول \"وصلت للحد\" وبيظهرها في الجدول فوق، ولما ده يحصل اختار موديل تاني من القايمة لحد ما يتجدد.";
+      lim.appendChild(p);
+    }
+
+    const act = $("usageActivity");
+    act.innerHTML = "";
+    const days = s.activity || [];
+    const max = Math.max(1, ...days.map((d) => d.steps));
+    if (!days.length) act.innerHTML = `<p class="usage-note">مفيش نشاط في الفترة دي.</p>`;
+    for (const d of days) {
+      const row = document.createElement("div");
+      row.className = "usage-day";
+      row.innerHTML = `<span class="usage-day-date"></span><div class="bar"><span></span></div><span class="usage-day-n"></span>`;
+      row.querySelector(".usage-day-date").textContent = new Intl.DateTimeFormat("ar-EG", { weekday: "short", day: "numeric", month: "short" }).format(new Date(d.date + "T00:00"));
+      row.querySelector(".bar span").style.width = `${(d.steps / max) * 100}%`;
+      row.querySelector(".usage-day-n").textContent = fmtNum(d.steps);
+      act.appendChild(row);
+    }
   }
 
   // ---------- settings ----------

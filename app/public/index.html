@@ -23,6 +23,9 @@
         <button type="button" class="icon-btn" id="addProject" title="مشروع جديد" aria-label="مشروع جديد">＋</button>
       </div>
       <nav class="sessions" id="sessions" aria-label="المشاريع والمحادثات"></nav>
+      <button type="button" class="sidebar-foot" id="openUsage">
+        <span aria-hidden="true">📊</span> الاستخدام
+      </button>
       <button type="button" class="sidebar-foot" id="openSettings">
         <span aria-hidden="true">⚙</span> الإعدادات
       </button>
@@ -69,6 +72,31 @@
     </dialog>
 
     <main class="main">
+      <section class="usage" id="usageView" hidden aria-labelledby="usageTitle">
+        <div class="usage-inner">
+          <header class="usage-head">
+            <h1 id="usageTitle">الاستخدام</h1>
+            <div class="usage-range" role="group" aria-label="الفترة">
+              <button type="button" data-days="1" aria-pressed="true">النهاردة</button>
+              <button type="button" data-days="7" aria-pressed="false">7 أيام</button>
+              <button type="button" data-days="30" aria-pressed="false">30 يوم</button>
+            </div>
+            <button type="button" class="btn" id="closeUsage">رجوع للمحادثة</button>
+          </header>
+          <div class="usage-cards" id="usageCards"></div>
+          <h2 class="usage-h2">حسب الموديل</h2>
+          <div class="usage-table-wrap">
+            <table class="usage-table">
+              <thead><tr><th>الموديل</th><th>ردود</th><th>توكنز داخلة</th><th>توكنز طالعة</th><th>آخر مرة وصل للحد</th></tr></thead>
+              <tbody id="usageModels"></tbody>
+            </table>
+          </div>
+          <h2 class="usage-h2">الحد</h2>
+          <div id="usageLimits"></div>
+          <h2 class="usage-h2">النشاط</h2>
+          <div class="usage-activity" id="usageActivity"></div>
+        </div>
+      </section>
       <div class="scroll" id="scroll">
         <section class="welcome" id="welcome">
           <img src="logo.png" alt="" class="welcome-logo" />

@@ -157,10 +157,21 @@ export async function startServer(options = {}) {
     if (req.url.startsWith("/api/")) return proxy(req, res);
     return serveStatic(req, res);
   });
-  const port = await new Promise((resolve, reject) => {
-    server.on("error", reject);
-    server.listen(options.port ?? 0, "127.0.0.1", () => resolve(server.address().port));
+  // A fixed port keeps the page's origin the same between launches, so what the UI
+  // remembers (projects, limit hits) survives a restart. Fall back to any port if taken.
+  const listen = (p) => new Promise((resolve, reject) => {
+    const onError = (err) => { server.off("listening", onListening); reject(err); };
+    const onListening = () => { server.off("error", onError); resolve(server.address().port); };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(p, "127.0.0.1");
   });
+  let port;
+  try { port = await listen(options.port ?? 0); }
+  catch (e) {
+    if (e.code !== "EADDRINUSE" || !options.portFallback) throw e;
+    port = await listen(0);
+  }
 
   return {
     url: `http://127.0.0.1:${port}`,
