@@ -15,3 +15,6 @@ video/
 
 # files uploaded in chats
 attachments/
+
+# things Disha makes in chats, not part of the app
+profile/
