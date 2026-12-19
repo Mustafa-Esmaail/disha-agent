@@ -50,7 +50,15 @@
           <span>فولدر ستارتر Remotion (اختياري)</span>
           <input type="text" id="setStarter" dir="ltr" placeholder="E:\work\tools\remotion-starter" />
         </label>
-        <p class="dialog-sub" id="settingsNote">لو غيّرت الشركة أو الستارتر، ديشا هيعيد تشغيل نفسه في ثواني.</p>
+        <fieldset class="field-group">
+          <legend>موديل كل إيجنت</legend>
+          <div id="agentModels" class="agent-models"></div>
+        </fieldset>
+        <label class="check">
+          <input type="checkbox" id="setAutoSwitch" />
+          <span>لو الموديل وصل للحد، بدّل لموديل تاني وكمّل لوحدك</span>
+        </label>
+        <p class="dialog-sub" id="settingsNote">لو غيّرت الشركة أو الستارتر أو موديل إيجنت، ديشا هيعيد تشغيل نفسه في ثواني.</p>
         <div class="dialog-actions">
           <button type="submit" class="btn-primary" value="save">احفظ</button>
           <button type="submit" class="btn" value="cancel" formnovalidate>إلغاء</button>
@@ -125,6 +133,23 @@
               <div class="dialog-actions">
                 <button type="submit" class="btn-primary">احفظ وشغّل</button>
                 <button type="button" class="btn" id="googleRemove" hidden>افصل جوجل</button>
+              </div>
+            </form>
+          </div>
+
+          <h2 class="usage-h2">OpenRouter — موديلات مجانية زيادة</h2>
+          <div class="tool-setup" id="openrouterSetup">
+            <p class="usage-note" id="openrouterState"></p>
+            <ol class="tool-steps">
+              <li>اعمل حساب مجاني على <a href="https://openrouter.ai" target="_blank" rel="noopener">openrouter.ai</a>.</li>
+              <li>من <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">صفحة المفاتيح</a> اعمل مفتاح جديد، وانسخه هنا.</li>
+            </ol>
+            <p class="usage-note">الموديلات المجانية هناك ليها حد: 20 طلب في الدقيقة و50 في اليوم. لو شحنت 10 دولار مرة واحدة بيبقى 1000 في اليوم.</p>
+            <form id="openrouterForm" class="tool-form">
+              <label class="field"><span>API Key</span><input type="password" id="openrouterKey" dir="ltr" autocomplete="off" spellcheck="false" /></label>
+              <div class="dialog-actions">
+                <button type="submit" class="btn-primary">احفظ وشغّل</button>
+                <button type="button" class="btn" id="openrouterRemove" hidden>افصل OpenRouter</button>
               </div>
             </form>
           </div>

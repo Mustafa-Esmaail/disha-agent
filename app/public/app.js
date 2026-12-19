@@ -14,7 +14,7 @@
   };
 
   const AGENT_LABELS = { disha: "ديشا", video: "فيديو", marketing: "ماركتنج", vision: "رؤية", private: "خاص" };
-  const PROVIDER_LABELS ={ opencode: "سحابي مجاني", ollama: "لوكال على الجهاز" };
+  const PROVIDER_LABELS = { opencode: "سحابي مجاني", openrouter: "OpenRouter مجاني", ollama: "لوكال على الجهاز" };
   const TOOL_LABELS = { read: "قرا ملف", write: "كتب ملف", edit: "عدّل ملف", glob: "دوّر على ملفات", grep: "دوّر في الملفات", bash: "شغّل أمر", shell: "شغّل أمر", webfetch: "فتح صفحة", websearch: "دوّر على النت", todowrite: "قايمة مهام" };
 
   const state = {
@@ -22,6 +22,7 @@
     project: null,
     agents: [],
     models: [],
+    newModels: new Set(),
     agent: null,
     model: null,
     sessionID: null,
@@ -89,6 +90,12 @@
         li.innerHTML = `${it.color ? '<span class="dot"></span>' : ""}<div><div class="item-name"></div>${it.desc ? '<div class="item-desc"></div>' : ""}</div>`;
         if (it.color) li.querySelector(".dot").style.background = it.color;
         li.querySelector(".item-name").textContent = it.name;
+        if (it.badge) {
+          const b = document.createElement("span");
+          b.className = "badge-new";
+          b.textContent = it.badge;
+          li.querySelector(".item-name").appendChild(b);
+        }
         if (it.desc) li.querySelector(".item-desc").textContent = it.desc;
         li.addEventListener("click", () => { close(); onPick(it.value); els.input.focus(); });
         menu.appendChild(li);
@@ -120,10 +127,13 @@
     onPick: (id) => selectAgent(id),
   });
   const modelPicker = makePicker($("modelPicker"), {
-    render: () => state.models.map((m) => ({ value: m, name: m.name || m.modelID || m.id, group: PROVIDER_LABELS[m.providerID] || m.providerID, selected: sameModel(modelRef(m), state.model) })),
+    render: () => state.models.map((m) => ({ value: m, name: m.name || m.modelID || m.id, group: PROVIDER_LABELS[m.providerID] || m.providerID, badge: state.newModels.has(modelKey(modelRef(m))) ? "جديد" : "", selected: sameModel(modelRef(m), state.model) })),
     onPick: (m) => selectModel(modelRef(m)),
   });
 
+  const hasModel = (ref) => state.models.some((m) => sameModel(modelRef(m), ref));
+  // a model is gone only if its provider's list loaded and it isn't in it
+  const isGone = (ref) => ref && ref.providerID !== "ollama" && state.models.some((m) => m.providerID === ref.providerID) && !hasModel(ref);
   function modelName(ref) {
     if (!ref) return "...";
     const m = state.models.find((x) => sameModel(modelRef(x), ref));
@@ -140,6 +150,14 @@
     if (!agent) return;
     state.agent = agent;
     if (agent.model) state.model = { id: agent.model.id, providerID: agent.model.providerID };
+    // free models come and go: if this agent's model left the catalog, use the first free one,
+    // never for a local model: the private agent must not quietly move to the cloud
+    if (isGone(state.model)) {
+      const gone = state.model.id;
+      const fallback = state.models.find((m) => m.providerID === "opencode") || state.models[0];
+      state.model = modelRef(fallback);
+      state.error = `الموديل "${gone}" مش متاح دلوقتي، فاستخدمت ${modelName(state.model)} بداله. تقدر تختار موديل تاني للإيجنت ده من الإعدادات.`;
+    }
     refreshPickers();
     if (state.sessionID) {
       try {
@@ -184,7 +202,8 @@
       b.querySelector(".qs-icon").textContent = q.icon;
       b.querySelector(".qs-title").textContent = q.title;
       b.querySelector(".qs-desc").textContent = q.desc;
-      b.querySelector(".qs-model").textContent = a.model ? modelName(a.model) : "";
+      const gone = isGone(a.model);
+      b.querySelector(".qs-model").textContent = !a.model ? "" : gone ? "الموديل بتاعه اتشال — هيشتغل بموديل تاني" : modelName(a.model);
       b.style.setProperty("--qs-color", a.color || "var(--accent)");
       b.addEventListener("click", async () => {
         await selectAgent(a.id);
@@ -200,7 +219,7 @@
   }
 
   // ---------- projects & sessions ----------
-  const STORE = { added: "disha.projects.added", current: "disha.projects.current", collapsed: "disha.projects.collapsed" };
+  const STORE = { added: "disha.projects.added", current: "disha.projects.current", collapsed: "disha.projects.collapsed", seenModels: "disha.models.seen" };
   const readStore = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const writeStore = (k, v) => localStorage.setItem(k, JSON.stringify(v));
   const locQuery = (dir) => `location%5Bdirectory%5D=${encodeURIComponent(dir)}`;
@@ -507,8 +526,7 @@
         state.busy = false;
         const msg = String(d.error?.message || d.message || d.error || "");
         if (isLimitError(msg)) {
-          recordLimit(state.model, msg);
-          state.error = `${modelName(state.model)} وصل للحد بتاعه دلوقتي. اختار موديل تاني من القايمة وكمّل.`;
+          onLimit(msg);
         } else {
           state.error = msg || "حصلت مشكلة والرد موقف.";
         }
@@ -621,6 +639,18 @@
       const err = document.createElement("div");
       err.className = "error-box";
       err.textContent = String(state.error);
+      // an action only belongs to the error it was made for
+      if (state.errorAction?.for === state.error) {
+        const row = document.createElement("div");
+        row.className = "error-actions";
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn";
+        b.textContent = state.errorAction.label;
+        b.addEventListener("click", state.errorAction.run);
+        row.appendChild(b);
+        err.appendChild(row);
+      }
       els.messages.appendChild(err);
     }
     updateSendButton();
@@ -806,6 +836,7 @@
     }
     if (pending.some((a) => a.status === "uploading")) { showError(new Error("استنى لحد ما الملفات تخلص رفع.")); return; }
     if (!text) text = pending.length === 1 ? "اتفضل الملف ده." : "اتفضل الملفات دي.";
+    autoSwitches = 0;
     els.input.value = "";
     autosize();
     state.error = null;
@@ -848,6 +879,53 @@
     chip.className = "attach-chip";
     chip.textContent = `${fileIcon(mime)} ${f.name || "ملف"}`;
     return chip;
+  }
+
+  // ---------- when a model hits its limit ----------
+  // The user picks the model. On a limit, Disha offers the next free model that is not itself
+  // limited lately; with "auto switch" on in Settings it moves and continues by itself.
+  let autoSwitches = 0;
+  const RECENT_LIMIT = 60 * 60e3;
+  function nextModel() {
+    const limits = readStore(LIMITS_KEY, {});
+    const has = (state.models.find((m) => sameModel(modelRef(m), state.model))?.capabilities?.input) || ["text"];
+    const ok = state.models.filter((m) => {
+      const ref = modelRef(m);
+      if (sameModel(ref, state.model) || m.providerID === "ollama") return false;
+      if (m.capabilities && m.capabilities.tools === false) return false;
+      const hit = limits[modelKey(ref)];
+      return !(hit && Date.now() - hit.at < RECENT_LIMIT);
+    });
+    // prefer the one that can do most of what the current model does (images, files...);
+    // the sort is stable, so the catalog order (OpenCode first) breaks ties
+    const shared = (m) => has.filter((k) => (m.capabilities?.input || ["text"]).includes(k)).length;
+    return ok.sort((x, y) => shared(y) - shared(x))[0];
+  }
+  async function continueWith(m) {
+    await selectModel(modelRef(m));
+    state.error = null;
+    state.messages.push({ id: "pending-" + Date.now(), type: "user", text: "كمّل" });
+    state.busy = true;
+    renderAll();
+    scrollToBottom(true);
+    try {
+      await api("POST", `/api/session/${state.sessionID}/prompt`, { text: "كمّل الرد على رسالتي اللي فاتت (الموديل اللي قبلك وصل للحد)." });
+    } catch (e) { state.busy = false; showError(e); }
+  }
+  function onLimit(msg) {
+    const was = modelName(state.model);
+    recordLimit(state.model, msg);
+    const alt = nextModel();
+    // the agent that uses a local model never moves to the cloud on its own
+    if (alt && settings.autoSwitch && state.model?.providerID !== "ollama" && autoSwitches < 2) {
+      autoSwitches++;
+      continueWith(alt);
+      return;
+    }
+    state.error = alt
+      ? `${was} وصل للحد بتاعه دلوقتي. تقدر تكمّل بـ ${alt.name || alt.id}، أو تختار موديل تاني من القايمة.`
+      : `${was} وصل للحد بتاعه دلوقتي، وكل الموديلات التانية وصلت للحد في آخر ساعة. استنى شوية وجرّب تاني.`;
+    state.errorAction = alt ? { for: state.error, label: `كمّل بـ ${alt.name || alt.id}`, run: () => continueWith(alt) } : null;
   }
 
   // ---------- attachments ----------
@@ -1051,11 +1129,12 @@
     const loc = state.project?.canonical ? `&${locQuery(state.project.canonical)}` : "";
     $("usageCards").innerHTML = `<p class="usage-note">بيحمّل...</p>`;
     try {
-      const [stats, limits] = await Promise.all([
+      const [stats, limits, openrouter] = await Promise.all([
         api("GET", `/api/experimental/session/stats?from=${start.getTime()}&to=${Date.now()}&timezone=${encodeURIComponent(tz)}&tools=summary`),
         api("GET", `/api/experimental/usage/limits?${loc.slice(1)}`).catch(() => ({ data: null })),
+        settings.hasOpenrouterKey ? openrouterUsage() : null,
       ]);
-      renderUsage(stats.data, limits.data);
+      renderUsage(stats.data, limits.data, openrouter);
     } catch (e) {
       $("usageCards").innerHTML = "";
       const p = document.createElement("p");
@@ -1065,7 +1144,7 @@
     }
   }
 
-  function renderUsage(s, limits) {
+  function renderUsage(s, limits, openrouter) {
     const tokensIn = (s.tokens.input || 0) + (s.tokens.cache?.read || 0);
     const cards = [
       ["رسايلك", s.prompts],
@@ -1120,6 +1199,15 @@
       ...(limits.go ? [["كل 5 ساعات", limits.go.rolling], ["أسبوعي", limits.go.weekly], ["شهري", limits.go.monthly]] : []),
       ...(limits.budgets || []).map((b) => [b.id, { percent: b.limit ? Math.min(100, (b.spent / b.limit) * 100) : 0, resetsAt: b.resetsAt, limited: b.spent >= b.limit }]),
     ] : [];
+    const daily = openrouter?.daily;
+    if (daily?.limit) {
+      // OpenRouter's free-model count resets at 00:00 UTC
+      const reset = new Date(); reset.setUTCHours(24, 0, 0, 0);
+      meters.push(["OpenRouter — طلبات مجانية النهاردة", {
+        percent: Math.min(100, (daily.used / daily.limit) * 100), resetsAt: reset.getTime(), limited: daily.remaining <= 0,
+        text: `${fmtNum(daily.used)} من ${fmtNum(daily.limit)}`,
+      }]);
+    }
     if (meters.length) {
       for (const [label, m] of meters) {
         const row = document.createElement("div");
@@ -1127,12 +1215,13 @@
         row.innerHTML = `<div class="usage-meter-top"><span></span><span></span></div><div class="bar"><span></span></div>`;
         const [l, r] = row.querySelectorAll(".usage-meter-top span");
         l.textContent = label;
-        r.textContent = `${fmtNum(Math.round(m.percent))}%` + (m.resetsAt ? ` · بيتجدد ${fmtWhen(m.resetsAt)}` : "");
+        r.textContent = (m.text || `${fmtNum(Math.round(m.percent))}%`) + (m.resetsAt ? ` · بيتجدد ${fmtWhen(m.resetsAt)}` : "");
         row.querySelector(".bar span").style.width = `${m.percent}%`;
         if (m.limited) row.classList.add("limited");
         lim.appendChild(row);
       }
-    } else {
+    }
+    if (!limits?.go && !(limits?.budgets || []).length) {
       const p = document.createElement("p");
       p.className = "usage-note";
       p.textContent = "الموديلات المجانية في OpenCode مش بتعلن الحد بتاعها، وغالبًا بيكون عدد طلبات في الساعة أو اليوم. ديشا بيسجّل كل مرة موديل يقول \"وصلت للحد\" وبيظهرها في الجدول فوق، ولما ده يحصل اختار موديل تاني من القايمة لحد ما يتجدد.";
@@ -1196,6 +1285,7 @@
     $("googleState").textContent = settings.googleClientId
       ? "جوجل متظبط. لو Gmail أو Drive مكتوب جنبهم \"محتاج تسجيل دخول\"، دوس وصّل."
       : "محتاج تعمل مرة واحدة OAuth client على Google Cloud (مجاني، 5 دقايق):";
+    loadOpenrouter();
   }
 
   function toolRow(s) {
@@ -1262,7 +1352,9 @@
       // OpenCode restarted with the new tools: wait for it, then reload what depends on it
       await new Promise((r) => setTimeout(r, 800));
       await waitForServer();
+      await loadModels();
       await loadAgents(state.project?.canonical || settings.workspace);
+      if (state.agent && !state.busy) await selectAgent(state.agent.id);
       refreshPickers();
     }
     greet();
@@ -1279,6 +1371,36 @@
     try { await saveSettings(patch); } catch (err) { showToolError(err); }
     loadTools();
   });
+  async function loadOpenrouter() {
+    const st = $("openrouterState");
+    $("openrouterKey").value = "";
+    $("openrouterKey").placeholder = settings.hasOpenrouterKey ? "محفوظ — اكتب مفتاح جديد لو عايز تغيّره" : "sk-or-v1-...";
+    $("openrouterRemove").hidden = !settings.hasOpenrouterKey;
+    if (!settings.hasOpenrouterKey) { st.textContent = "مش متوصّل. حط مفتاح مجاني وهتلاقي موديلاته في القايمة تحت \"OpenRouter مجاني\"."; return; }
+    st.textContent = "بيتأكد من المفتاح...";
+    const r = await openrouterUsage();
+    const count = state.models.filter((m) => m.providerID === "openrouter").length;
+    if (r?.valid === false) st.textContent = "المفتاح ده مش شغال. اعمل مفتاح جديد من صفحة المفاتيح وحطه هنا.";
+    else if (r?.valid && r.daily) st.textContent = `متوصّل، و${fmtNum(count)} موديل مجاني ظهروا في القايمة. النهاردة استخدمت ${fmtNum(r.daily.used)} من ${fmtNum(r.daily.limit)} طلب مجاني.`;
+    else if (r?.valid) st.textContent = `متوصّل، و${fmtNum(count)} موديل مجاني ظهروا في القايمة.`;
+    else st.textContent = `المفتاح محفوظ، بس مش قادر أوصل لـ OpenRouter دلوقتي${r?.error ? ` (${r.error})` : ""}.`;
+  }
+  const openrouterUsage = () => api("GET", "/disha/openrouter").catch(() => null);
+
+  $("openrouterForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const key = $("openrouterKey").value.trim();
+    if (!key) { $("openrouterKey").focus(); return; }
+    $("openrouterState").textContent = "بيحفظ وبيعيد تشغيل ديشا...";
+    try { await saveSettings({ openrouterKey: key }); } catch (err) { showToolError(err); }
+    loadOpenrouter();
+  });
+  $("openrouterRemove").addEventListener("click", async () => {
+    $("openrouterState").textContent = "بيفصل OpenRouter...";
+    try { await saveSettings({ openrouterKey: "" }); } catch (err) { showToolError(err); }
+    loadOpenrouter();
+  });
+
   $("googleRemove").addEventListener("click", async () => {
     $("googleState").textContent = "بيفصل جوجل...";
     try { await saveSettings({ googleClientId: "", googleClientSecret: "" }); } catch (err) { showToolError(err); }
@@ -1300,20 +1422,102 @@
     $("setUserName").value = settings.userName || "";
     $("setCompany").value = settings.company || "";
     $("setStarter").value = settings.remotionStarter || "";
+    renderAgentModels();
+    $("setAutoSwitch").checked = Boolean(settings.autoSwitch);
     d.showModal();
     $("setUserName").focus();
   }
   $("openSettings").addEventListener("click", openSettings);
+
+  // One list per agent: "default" (the model Disha ships with) or any model in the catalog.
+  function renderAgentModels() {
+    const box = $("agentModels");
+    box.innerHTML = "";
+    const picked = settings.agentModels || {};
+    for (const a of state.agents) {
+      const label = document.createElement("label");
+      label.className = "field";
+      const name = document.createElement("span");
+      name.textContent = agentName(a);
+      const sel = document.createElement("select");
+      sel.dataset.agent = a.id;
+      const def = document.createElement("option");
+      def.value = "";
+      def.textContent = "الافتراضي";
+      sel.appendChild(def);
+      const groups = new Map();
+      for (const m of state.models) {
+        const g = PROVIDER_LABELS[m.providerID] || m.providerID;
+        if (!groups.has(g)) { const og = document.createElement("optgroup"); og.label = g; groups.set(g, og); sel.appendChild(og); }
+        const o = document.createElement("option");
+        o.value = `${m.providerID}/${m.modelID ?? m.id}`;
+        o.textContent = (m.name || m.id) + (state.newModels.has(modelKey(modelRef(m))) ? " (جديد)" : "");
+        groups.get(g).appendChild(o);
+      }
+      const current = picked[a.id] || "";
+      if (current && ![...sel.options].some((o) => o.value === current)) {
+        // picked earlier but no longer offered: keep it visible so saving doesn't drop it silently
+        const o = document.createElement("option");
+        o.value = current;
+        o.textContent = `${current.split("/").slice(1).join("/")} (مش متاح دلوقتي)`;
+        sel.appendChild(o);
+      }
+      sel.value = current;
+      label.append(name, sel);
+      box.appendChild(label);
+    }
+  }
   $("settingsDialog").addEventListener("close", async () => {
     if ($("settingsDialog").returnValue !== "save") return;
     try {
+      const agentModels = {};
+      document.querySelectorAll("#agentModels select").forEach((sel) => { if (sel.value) agentModels[sel.dataset.agent] = sel.value; });
       await saveSettings({
         userName: $("setUserName").value,
         company: $("setCompany").value,
         remotionStarter: $("setStarter").value,
+        agentModels,
+        autoSwitch: $("setAutoSwitch").checked,
       });
     } catch (e) { showError(e); }
   });
+
+  // ---------- models ----------
+  const NEW_FOR = 7 * 24 * 3600e3; // a model added to the catalog shows "جديد" for a week
+  const PROVIDER_RANK = { opencode: 0, openrouter: 1, ollama: 2 };
+  async function loadModels() {
+    // right after OpenCode starts, providers join the catalog one by one: wait until the
+    // free OpenCode models are in and the list has stopped growing (up to ~10 seconds)
+    let models = await api("GET", "/api/model");
+    for (let i = 0, still = 0; i < 20; i++) {
+      const list = models.data || [];
+      if (list.some((m) => m.providerID === "opencode") && still >= 2) break;
+      await new Promise((r) => setTimeout(r, 500));
+      const next = await api("GET", "/api/model");
+      still = (next.data || []).length === list.length ? still + 1 : 0;
+      models = next;
+    }
+    state.models = (models.data || [])
+      .filter((m) => !m.type || m.type === "chat")
+      // OpenRouter lists hundreds of paid models; Disha only offers its free ones
+      .filter((m) => m.providerID !== "openrouter" || /:free$/.test(m.modelID ?? m.id))
+      .sort((a, b) => (PROVIDER_RANK[a.providerID] ?? 9) - (PROVIDER_RANK[b.providerID] ?? 9));
+    markNewModels();
+  }
+  // Remember when each model was first seen. The very first run, and a provider seen for the
+  // first time (OpenRouter right after its key is added), mark nothing as new.
+  function markNewModels() {
+    const seen = readStore(STORE.seenModels, null);
+    const now = Date.now();
+    const knownProviders = new Set(Object.keys(seen || {}).map((k) => k.split("/")[0]));
+    const all = { ...(seen || {}) };
+    for (const m of state.models) {
+      const k = modelKey(modelRef(m));
+      if (!(k in all)) all[k] = seen && knownProviders.has(m.providerID) ? now : 0;
+    }
+    writeStore(STORE.seenModels, all);
+    state.newModels = new Set(state.models.map((m) => modelKey(modelRef(m))).filter((k) => all[k] && now - all[k] < NEW_FOR));
+  }
 
   async function init() {
     greet();
@@ -1324,15 +1528,7 @@
       greet();
       if (!settings.userName) openSettings(); // first run: ask for a name once
       const loc = await api("GET", "/api/location");
-      let models = await api("GET", "/api/model");
-      // right after OpenCode starts the model catalog can still be empty: give it a few seconds
-      for (let i = 0; i < 20 && !(models.data || []).length; i++) {
-        await new Promise((r) => setTimeout(r, 500));
-        models = await api("GET", "/api/model");
-      }
-      state.models = (models.data || [])
-        .filter((m) => !m.type || m.type === "chat")
-        .sort((a, b) => (a.providerID === b.providerID ? 0 : a.providerID === "opencode" ? -1 : 1));
+      await loadModels();
       // start in the last project used, else the Disha folder itself
       const saved = readStore(STORE.current, null);
       const home = loc?.project ? { id: loc.project.id, canonical: loc.project.canonical || loc.directory, time: {} } : null;

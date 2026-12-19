@@ -49,7 +49,13 @@ function googleBlock(settings) {
 }
 
 export function buildConfig(settings = {}) {
-  return { ...baseConfig(settings), ...googleBlock(settings) };
+  const config = { ...baseConfig(settings), ...googleBlock(settings) };
+  // models the user picked per agent in Settings win over the defaults below
+  for (const [agent, model] of Object.entries(settings.agentModels || {})) {
+    if (config.agents[agent] && model) config.agents[agent].model = model;
+  }
+  if (config.agents.disha.model) config.model = config.agents.disha.model;
+  return config;
 }
 
 function baseConfig(settings) {

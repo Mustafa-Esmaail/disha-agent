@@ -94,7 +94,8 @@ export async function startServer(options = {}) {
   function spawnOc() {
     const child = spawn(ocExe, ["serve", "--port", String(ocPort), "--hostname", "127.0.0.1"], {
       cwd: settings.workspace,
-      env: { ...process.env, OPENCODE_PASSWORD: password, OPENCODE_CONFIG: configFile },
+      // OpenCode finds OpenRouter by itself when this variable is set; the key never goes in a file it writes
+      env: { ...process.env, OPENCODE_PASSWORD: password, OPENCODE_CONFIG: configFile, ...(settings.openrouterKey ? { OPENROUTER_API_KEY: settings.openrouterKey } : {}) },
       stdio: "ignore",
       windowsHide: true,
     });
@@ -143,12 +144,13 @@ export async function startServer(options = {}) {
     req.pipe(up);
   }
 
-  // Disha's own settings. The Google client secret never goes back to the page.
+  // Disha's own settings. Secrets (Google client secret, OpenRouter key) never go back to the page.
   const publicSettings = () => {
-    const { googleClientSecret, ...rest } = settings;
-    return { ...rest, hasGoogleSecret: Boolean(googleClientSecret) };
+    const { googleClientSecret, openrouterKey, ...rest } = settings;
+    return { ...rest, hasGoogleSecret: Boolean(googleClientSecret), hasOpenrouterKey: Boolean(openrouterKey) };
   };
-  const AFFECTS_OPENCODE = ["company", "remotionStarter", "googleClientId", "googleClientSecret"];
+  const AFFECTS_OPENCODE = ["company", "remotionStarter", "googleClientId", "googleClientSecret", "openrouterKey", "agentModels"];
+  const MODEL_REF = /^[a-z0-9-]+\/[\w.:~/-]+$/i;
   function settingsRoute(req, res) {
     if (req.method === "GET") {
       res.writeHead(200, { "Content-Type": TYPES[".json"] }).end(JSON.stringify(publicSettings()));
@@ -161,8 +163,17 @@ export async function startServer(options = {}) {
       try {
         const next = JSON.parse(body);
         const before = JSON.stringify(AFFECTS_OPENCODE.map((k) => settings[k] ?? ""));
-        for (const k of ["userName", "company", "remotionStarter", "googleClientId", "googleClientSecret"]) {
+        for (const k of ["userName", "company", "remotionStarter", "googleClientId", "googleClientSecret", "openrouterKey"]) {
           if (typeof next[k] === "string") settings[k] = next[k].trim().slice(0, 300);
+        }
+        if (typeof next.autoSwitch === "boolean") settings.autoSwitch = next.autoSwitch;
+        // { agentId: "provider/model" }; an empty value puts the agent back on its default
+        if (next.agentModels && typeof next.agentModels === "object") {
+          const picked = {};
+          for (const [agent, ref] of Object.entries(next.agentModels)) {
+            if (/^[a-z]+$/.test(agent) && typeof ref === "string" && MODEL_REF.test(ref)) picked[agent] = ref;
+          }
+          settings.agentModels = picked;
         }
         fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
         writeConfig();
@@ -173,6 +184,22 @@ export async function startServer(options = {}) {
         if (!res.headersSent) res.writeHead(400).end();
       }
     });
+  }
+
+  // Today's OpenRouter free-model requests, read with the saved key so the key stays here.
+  async function openrouterRoute(req, res) {
+    const send = (code, body) => res.writeHead(code, { "Content-Type": TYPES[".json"] }).end(JSON.stringify(body));
+    if (!settings.openrouterKey) return send(200, { connected: false });
+    try {
+      const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${settings.openrouterKey}` }, signal: AbortSignal.timeout(10000) });
+      if (r.status === 401 || r.status === 403) return send(200, { connected: true, valid: false });
+      if (!r.ok) return send(200, { connected: true, valid: null, error: `HTTP ${r.status}` });
+      const d = (await r.json()).data || {};
+      const daily = d.free_model_daily_requests || null;
+      send(200, { connected: true, valid: true, freeTier: d.is_free_tier ?? null, daily });
+    } catch (e) {
+      send(200, { connected: true, valid: null, error: String(e.message || e) });
+    }
   }
 
   // Documents go into the project folder (attachments/) so the agent can read them with its
@@ -216,6 +243,7 @@ export async function startServer(options = {}) {
     if (req.url === "/health") { res.writeHead(200).end("ok"); return; }
     if (req.url.startsWith("/disha/upload")) return uploadRoute(req, res);
     if (req.url === "/disha/settings") return settingsRoute(req, res);
+    if (req.url === "/disha/openrouter") return openrouterRoute(req, res);
     if (req.url.startsWith("/api/")) return proxy(req, res);
     return serveStatic(req, res);
   });
