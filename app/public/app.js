@@ -1135,7 +1135,7 @@
 
   // Usage and Tools are full pages that replace the chat until "back" is pressed.
   function showPage(id) {
-    for (const p of ["usageView", "toolsView", "skillsView"]) $(p).hidden = p !== id;
+    for (const p of ["usageView", "toolsView", "skillsView", "tasksView"]) $(p).hidden = p !== id;
     document.querySelector(".app").classList.toggle("show-usage", Boolean(id));
     if (!id) els.input.focus();
   }
@@ -1277,6 +1277,17 @@
   const TOOL_INFO = {
     gmail: { icon: "✉️", name: "Gmail", desc: "يدوّر في الإيميل، يقرا، يكتب درافت، ويبعت بعد موافقتك" },
     drive: { icon: "📁", name: "Google Drive", desc: "يدوّر في الملفات، يقراها، ويرفع ملفات جديدة" },
+    calendar: { icon: "📅", name: "Google Calendar", desc: "يشوف مواعيدك، يلاقي وقت فاضي، ويضيف أو يغيّر مواعيد بعد موافقتك" },
+    docs: { icon: "📝", name: "Google Docs", desc: "يقرا ويكتب مستندات، وأي تعديل على مستند موجود بعد موافقتك" },
+    sheets: { icon: "📊", name: "Google Sheets", desc: "يقرا الشيتات ويعمل جديدة، وأي تعديل على شيت موجود بعد موافقتك" },
+    slides: { icon: "🎞️", name: "Google Slides", desc: "يقرا البريزنتيشنز ويعمل جديدة، وأي تعديل بعد موافقتك" },
+    canva: { icon: "🎨", name: "Canva", desc: "يدوّر في تصميماتك، يعمل تصميم من قالب، ويجيب ألوان البراند" },
+    postiz: { icon: "📣", name: "Postiz — السوشيال ميديا", desc: "يجدول وينشر بوستات على Instagram و LinkedIn و Facebook وغيرهم، بعد موافقتك على كل بوست" },
+  };
+  const GOOGLE_ORDER = ["gmail", "drive", "calendar", "docs", "sheets", "slides"];
+  const APP_INFO = {
+    canva: { link: "https://www.canva.com", note: "سجّل دخول بحساب Canva بتاعك." },
+    postiz: { link: "https://postiz.com", note: "اعمل حساب على Postiz ووصّل حسابات السوشيال هناك الأول." },
   };
   const STATUS_TEXT = { connected: "متوصّل", needs_auth: "محتاج تسجيل دخول", pending: "بيتوصّل...", failed: "فيه مشكلة", disabled: "مقفول" };
 
@@ -1312,9 +1323,60 @@
     $("googleClientSecret").placeholder = settings.hasGoogleSecret ? "محفوظ — سيبه فاضي عشان ميتغيّرش" : "";
     $("googleRemove").hidden = !settings.googleClientId;
     $("googleState").textContent = settings.googleClientId
-      ? "جوجل متظبط. لو Gmail أو Drive مكتوب جنبهم \"محتاج تسجيل دخول\"، دوس وصّل."
+      ? "جوجل متظبط. أي خدمة مكتوب جنبها \"محتاج تسجيل دخول\" فوق، دوس وصّل جنبها."
       : "محتاج تعمل مرة واحدة OAuth client على Google Cloud (مجاني، 5 دقايق):";
+    renderGoogleServices();
+    renderApps();
     loadOpenrouter();
+  }
+
+  function renderGoogleServices() {
+    const box = $("googleServices");
+    const on = new Set(settings.googleServices || []);
+    box.innerHTML = "";
+    for (const name of GOOGLE_ORDER) {
+      const info = TOOL_INFO[name];
+      const label = document.createElement("label");
+      label.className = "check";
+      label.innerHTML = `<input type="checkbox" /><span></span>`;
+      label.querySelector("input").value = name;
+      label.querySelector("input").checked = on.has(name);
+      label.querySelector("span").textContent = `${info.icon} ${info.name.replace("Google ", "")}`;
+      box.appendChild(label);
+    }
+  }
+  const chosenGoogleServices = () => [...$("googleServices").querySelectorAll("input:checked")].map((i) => i.value);
+
+  function renderApps() {
+    const box = $("appList");
+    const on = new Set(settings.apps || []);
+    box.innerHTML = "";
+    for (const [name, extra] of Object.entries(APP_INFO)) {
+      const info = TOOL_INFO[name];
+      const row = document.createElement("div");
+      row.className = "tool-row";
+      row.innerHTML = `<span class="tool-icon" aria-hidden="true"></span><div class="tool-text"><strong></strong><span class="tool-desc"></span></div>`;
+      row.querySelector(".tool-icon").textContent = info.icon;
+      row.querySelector("strong").textContent = info.name;
+      const desc = row.querySelector(".tool-desc");
+      desc.textContent = `${info.desc}. ${extra.note} `;
+      const a = document.createElement("a");
+      a.href = extra.link; a.target = "_blank"; a.rel = "noopener"; a.textContent = "افتح الموقع";
+      desc.appendChild(a);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = on.has(name) ? "btn" : "btn-primary";
+      b.textContent = on.has(name) ? "اقفل" : "شغّل";
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        b.textContent = "بيعيد تشغيل ديشا...";
+        const next = on.has(name) ? [...on].filter((n) => n !== name) : [...on, name];
+        try { await saveSettings({ apps: next }); } catch (err) { showToolError(err); }
+        loadTools();
+      });
+      row.appendChild(b);
+      box.appendChild(row);
+    }
   }
 
   function toolRow(s) {
@@ -1394,7 +1456,9 @@
     e.preventDefault();
     const id = $("googleClientId").value.trim();
     if (!id) { $("googleClientId").focus(); return; }
-    const patch = { googleClientId: id };
+    const services = chosenGoogleServices();
+    if (!services.length) { $("googleState").textContent = "اختار خدمة واحدة على الأقل."; return; }
+    const patch = { googleClientId: id, googleServices: services };
     if ($("googleClientSecret").value.trim()) patch.googleClientSecret = $("googleClientSecret").value.trim();
     $("googleState").textContent = "بيحفظ وبيعيد تشغيل ديشا...";
     try { await saveSettings(patch); } catch (err) { showToolError(err); }
@@ -1434,6 +1498,126 @@
     $("googleState").textContent = "بيفصل جوجل...";
     try { await saveSettings({ googleClientId: "", googleClientSecret: "" }); } catch (err) { showToolError(err); }
     loadTools();
+  });
+
+  // ---------- scheduled tasks ----------
+  // Each task is an OpenCode automation that prompts its own chat, so every run's result
+  // stays in one place the user can open. The chat's agent decides the model and skills.
+  const DAYS = ["الحد", "الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت"];
+  const OUTCOME = { fired: "اشتغلت", late: "اشتغلت متأخر", skipped: "اتخطّت", failed: "فشلت", expired: "خلص ميعادها", disabled: "مقفولة" };
+  const taskDir = () => state.project?.canonical || settings.workspace || "";
+  const fmtTaskTime = (t) => new Date(t).toLocaleString("ar-EG", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const time12 = (h, m) => new Date(2000, 0, 1, h, m).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" });
+
+  function describeTrigger(t) {
+    if (t.type === "every") return `كل ${t.every.replace(/hours?/, "ساعة").replace(/minutes?/, "دقيقة")}`;
+    if (t.type === "at") return "مرة واحدة";
+    if (t.type === "cron") {
+      const m = t.cron.trim().match(/^(\d+) (\d+) \* \* (\*|\d)$/);
+      if (m) return `${m[3] === "*" ? "كل يوم" : `كل ${DAYS[Number(m[3])]}`} الساعة ${time12(Number(m[2]), Number(m[1]))}`;
+      return t.cron;
+    }
+    return t.type;
+  }
+
+  async function loadTasks() {
+    const box = $("taskList");
+    let list = [];
+    try { list = (await api("GET", `/api/experimental/automation?directory=${encodeURIComponent(taskDir())}`)).data || []; }
+    catch (e) { box.innerHTML = ""; const p = document.createElement("p"); p.className = "usage-note"; p.textContent = `مش قادر أجيب المهام: ${e.message}`; box.appendChild(p); return; }
+    box.innerHTML = "";
+    if (!list.length) box.innerHTML = `<p class="usage-note">لسه مفيش مهام. ضيف أول واحدة من تحت.</p>`;
+    for (const a of list) box.appendChild(taskRow(a));
+    clearTimeout(loadTasks.timer);
+    if (!$("tasksView").hidden) loadTasks.timer = setTimeout(loadTasks, 20000);
+  }
+
+  function taskRow(a) {
+    const row = document.createElement("div");
+    row.className = `tool-row task-${a.status}`;
+    row.innerHTML = `<span class="tool-icon" aria-hidden="true">⏰</span><div class="tool-text"><strong></strong><span class="tool-desc"></span></div><div class="task-actions"></div>`;
+    row.querySelector("strong").textContent = a.name;
+    const bits = [describeTrigger(a.trigger)];
+    if (a.status === "paused") bits.push("متوقفة");
+    else if (a.status === "done") bits.push("خلصت");
+    else if (a.running) bits.push("شغّالة دلوقتي...");
+    else if (a.nextDueAt) bits.push(`الجاية: ${fmtTaskTime(a.nextDueAt)}`);
+    if (a.lastRunAt) bits.push(`آخر مرة: ${fmtTaskTime(a.lastRunAt)} (${OUTCOME[a.lastOutcome] || a.lastOutcome || "—"})`);
+    row.querySelector(".tool-desc").textContent = bits.join(" · ");
+    const actions = row.querySelector(".task-actions");
+    const add = (label, cls, fn) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = cls; b.textContent = label;
+      b.addEventListener("click", async () => { b.disabled = true; try { await fn(); } catch (e) { showError(e); } loadTasks(); });
+      actions.appendChild(b);
+    };
+    if (a.sessionID) add("افتح النتايج", "btn", async () => { showPage(null); await loadSessions(); await openSession(a.sessionID); });
+    if (a.status !== "done") add("شغّلها دلوقتي", "btn", () => api("POST", `/api/experimental/automation/${a.id}/run`));
+    if (a.status === "active") add("وقّفها", "btn", () => api("POST", `/api/experimental/automation/${a.id}/pause`));
+    if (a.status === "paused") add("كمّلها", "btn", () => api("POST", `/api/experimental/automation/${a.id}/resume`));
+    add("امسحها", "btn", async () => {
+      if (!confirm(`تمسح مهمة "${a.name}"؟ مش هتشتغل تاني، بس محادثة نتايجها هتفضل موجودة.`)) return;
+      await api("DELETE", `/api/experimental/automation/${a.id}`);
+    });
+    return row;
+  }
+
+  function syncTaskForm() {
+    const repeat = $("taskRepeat").value;
+    for (const f of document.querySelectorAll("#taskForm [data-for]")) f.hidden = !f.dataset.for.split(" ").includes(repeat);
+  }
+
+  function taskTrigger() {
+    const repeat = $("taskRepeat").value;
+    if (repeat === "hours") return { type: "every", every: `${Math.min(24, Math.max(1, Number($("taskHours").value) || 1))} hours` };
+    if (repeat === "once") {
+      if (!$("taskAt").value) throw new Error("اختار إمتى المهمة تشتغل.");
+      if (new Date($("taskAt").value) <= new Date()) throw new Error("الميعاد ده فات، اختار ميعاد جاي.");
+      return { type: "at", at: $("taskAt").value };
+    }
+    const [h, m] = ($("taskTime").value || "09:00").split(":").map(Number);
+    return { type: "cron", cron: `${m} ${h} * * ${repeat === "weekly" ? $("taskDay").value : "*"}` };
+  }
+
+  function openTasks() {
+    showPage("tasksView");
+    const sel = $("taskAgent");
+    sel.innerHTML = "";
+    for (const a of state.agents) {
+      const o = document.createElement("option");
+      o.value = a.id; o.textContent = agentName(a);
+      o.selected = a.id === state.agent?.id;
+      sel.appendChild(o);
+    }
+    syncTaskForm();
+    $("taskState").textContent = "";
+    loadTasks();
+  }
+  $("openTasks").addEventListener("click", openTasks);
+  $("closeTasks").addEventListener("click", () => showPage(null));
+  $("taskRepeat").addEventListener("change", syncTaskForm);
+  $("taskForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("taskName").value.trim();
+    const prompt = $("taskPrompt").value.trim();
+    if (!name || !prompt) return;
+    const st = $("taskState");
+    let trigger;
+    try { trigger = taskTrigger(); } catch (err) { st.textContent = err.message; return; }
+    st.textContent = "بيضيف المهمة...";
+    let sessionID;
+    try {
+      const s = (await api("POST", "/api/session", { agent: $("taskAgent").value, title: `⏰ ${name}`, location: { directory: taskDir() } })).data;
+      sessionID = s.id;
+      await api("POST", "/api/experimental/automation", { name, sessionID, trigger, action: { type: "prompt", prompt } });
+      $("taskName").value = ""; $("taskPrompt").value = "";
+      st.textContent = `اتضافت. هتلاقي نتايجها في محادثة "⏰ ${name}".`;
+      loadSessions();
+    } catch (err) {
+      if (sessionID) api("DELETE", `/api/session/${sessionID}`).catch(() => {});
+      st.textContent = `مقدرتش أضيفها: ${err.message}`;
+    }
+    loadTasks();
   });
 
   // ---------- skills ----------

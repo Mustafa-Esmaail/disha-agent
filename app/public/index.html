@@ -23,6 +23,9 @@
         <button type="button" class="icon-btn" id="addProject" title="مشروع جديد" aria-label="مشروع جديد">＋</button>
       </div>
       <nav class="sessions" id="sessions" aria-label="المشاريع والمحادثات"></nav>
+      <button type="button" class="sidebar-foot" id="openTasks">
+        <span aria-hidden="true">⏰</span> المهام
+      </button>
       <button type="button" class="sidebar-foot" id="openSkills">
         <span aria-hidden="true">🧩</span> السكيلز
       </button>
@@ -111,6 +114,43 @@
           <div class="usage-activity" id="usageActivity"></div>
         </div>
       </section>
+      <section class="usage" id="tasksView" hidden aria-labelledby="tasksTitle">
+        <div class="usage-inner">
+          <header class="usage-head">
+            <h1 id="tasksTitle">المهام</h1>
+            <button type="button" class="btn" id="closeTasks">رجوع للمحادثة</button>
+          </header>
+          <p class="usage-note">مهمة بتشتغل لوحدها في ميعاد: كل يوم، أو كل أسبوع، أو كل كام ساعة. كل مهمة ليها محادثة خاصة بيها تلاقي فيها كل نتايجها. المهام بتشتغل وديشا مفتوح أو في التراي؛ لو الجهاز كان مقفول، بتشتغل أول ما يفتح.</p>
+          <div id="taskList" class="tool-list"></div>
+
+          <h2 class="usage-h2">مهمة جديدة</h2>
+          <form id="taskForm" class="tool-form task-form">
+            <label class="field"><span>اسمها</span><input type="text" id="taskName" maxlength="60" placeholder="مثلًا: أفكار بوستات الأسبوع" required /></label>
+            <label class="field"><span>ديشا يعمل إيه؟</span><textarea id="taskPrompt" rows="3" placeholder="مثلًا: اكتبلي 5 أفكار بوستات للأسبوع ده لشركتنا، بالمصري، مع كابشن قصير لكل فكرة." required></textarea></label>
+            <div class="task-row">
+              <label class="field"><span>الإيجنت</span><select id="taskAgent"></select></label>
+              <label class="field"><span>بتتكرر إمتى؟</span>
+                <select id="taskRepeat">
+                  <option value="daily">كل يوم</option>
+                  <option value="weekly">كل أسبوع</option>
+                  <option value="hours">كل كام ساعة</option>
+                  <option value="once">مرة واحدة</option>
+                </select>
+              </label>
+              <label class="field" data-for="weekly"><span>يوم</span>
+                <select id="taskDay">
+                  <option value="6">السبت</option><option value="0">الحد</option><option value="1">الاتنين</option><option value="2">التلات</option><option value="3">الأربع</option><option value="4">الخميس</option><option value="5">الجمعة</option>
+                </select>
+              </label>
+              <label class="field" data-for="daily weekly"><span>الساعة</span><input type="time" id="taskTime" value="09:00" /></label>
+              <label class="field" data-for="hours"><span>كل كام ساعة؟</span><input type="number" id="taskHours" min="1" max="24" value="4" /></label>
+              <label class="field" data-for="once"><span>إمتى؟</span><input type="datetime-local" id="taskAt" /></label>
+            </div>
+            <p class="usage-note" id="taskState"></p>
+            <div class="dialog-actions"><button type="submit" class="btn-primary">ضيف المهمة</button></div>
+          </form>
+        </div>
+      </section>
       <section class="usage" id="skillsView" hidden aria-labelledby="skillsTitle">
         <div class="usage-inner">
           <header class="usage-head">
@@ -141,7 +181,7 @@
           <h2 class="usage-h2">المتوصّل</h2>
           <div id="toolList" class="tool-list"></div>
 
-          <h2 class="usage-h2">Gmail و Google Drive</h2>
+          <h2 class="usage-h2">جوجل: Gmail و Drive و Calendar و Docs و Sheets و Slides</h2>
           <div class="tool-setup" id="googleSetup">
             <p class="usage-note" id="googleState"></p>
             <ol class="tool-steps">
@@ -152,12 +192,21 @@
             <form id="googleForm" class="tool-form">
               <label class="field"><span>Client ID</span><input type="text" id="googleClientId" dir="ltr" autocomplete="off" spellcheck="false" /></label>
               <label class="field"><span>Client Secret</span><input type="password" id="googleClientSecret" dir="ltr" autocomplete="off" placeholder="" /></label>
+              <fieldset class="field-group">
+                <legend>الخدمات اللي ديشا يستخدمها</legend>
+                <div class="service-checks" id="googleServices"></div>
+                <p class="usage-note">كل خدمة بتزوّد أدوات ديشا بيشوفها في كل رسالة، فشغّل اللي بتستخدمه بس. كل خدمة بتتوصّل لوحدها بزرار "وصّل" فوق.</p>
+              </fieldset>
               <div class="dialog-actions">
                 <button type="submit" class="btn-primary">احفظ وشغّل</button>
                 <button type="button" class="btn" id="googleRemove" hidden>افصل جوجل</button>
               </div>
             </form>
           </div>
+
+          <h2 class="usage-h2">تطبيقات تانية</h2>
+          <p class="usage-note">دول بيسجّلوا دخول بحسابك على طول، من غير أي مفاتيح. شغّل التطبيق، وبعدين دوس "وصّل" جنبه في القايمة فوق.</p>
+          <div class="tool-list" id="appList"></div>
 
           <h2 class="usage-h2">OpenRouter — موديلات مجانية زيادة</h2>
           <div class="tool-setup" id="openrouterSetup">

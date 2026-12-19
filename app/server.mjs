@@ -12,7 +12,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildConfig, DEFAULT_SKILLS, OWN_SKILL_PREFIX } from "./agents.mjs";
+import { buildConfig, DEFAULT_SKILLS, OWN_SKILL_PREFIX, GOOGLE_SERVERS, DEFAULT_GOOGLE_SERVICES, APP_SERVERS } from "./agents.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, "public");
@@ -150,9 +150,10 @@ export async function startServer(options = {}) {
   // Disha's own settings. Secrets (Google client secret, OpenRouter key) never go back to the page.
   const publicSettings = () => {
     const { googleClientSecret, openrouterKey, ...rest } = settings;
-    return { ...rest, hasGoogleSecret: Boolean(googleClientSecret), hasOpenrouterKey: Boolean(openrouterKey), skillsDir, defaultSkills: DEFAULT_SKILLS, ownSkillPrefix: OWN_SKILL_PREFIX };
+    return { ...rest, hasGoogleSecret: Boolean(googleClientSecret), hasOpenrouterKey: Boolean(openrouterKey), skillsDir, defaultSkills: DEFAULT_SKILLS, ownSkillPrefix: OWN_SKILL_PREFIX,
+      googleServices: settings.googleServices?.length ? settings.googleServices : DEFAULT_GOOGLE_SERVICES, apps: settings.apps || [] };
   };
-  const AFFECTS_OPENCODE = ["company", "remotionStarter", "googleClientId", "googleClientSecret", "openrouterKey", "agentModels", "agentSkills"];
+  const AFFECTS_OPENCODE = ["company", "remotionStarter", "googleClientId", "googleClientSecret", "openrouterKey", "agentModels", "agentSkills", "googleServices", "apps"];
   const MODEL_REF = /^[a-z0-9-]+\/[\w.:~/-]+$/i;
   function settingsRoute(req, res) {
     if (req.method === "GET") {
@@ -178,6 +179,9 @@ export async function startServer(options = {}) {
           }
           settings.agentModels = picked;
         }
+        // which Google services and which sign-in apps are switched on (known names only)
+        if (Array.isArray(next.googleServices)) settings.googleServices = [...new Set(next.googleServices.filter((n) => n in GOOGLE_SERVERS))];
+        if (Array.isArray(next.apps)) settings.apps = [...new Set(next.apps.filter((n) => n in APP_SERVERS))];
         // { agentId: ["skill-id", ...] }; an agent left out goes back to its default list
         if (next.agentSkills && typeof next.agentSkills === "object") {
           const chosen = {};

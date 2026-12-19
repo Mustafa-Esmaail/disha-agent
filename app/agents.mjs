@@ -6,29 +6,56 @@ const FREE = "opencode/deepseek-v4.1-flash-free";
 // Google's official Workspace MCP servers. They need the user's own OAuth client
 // (Google offers no dynamic registration), so they only switch on once one is saved.
 export const GOOGLE_CALLBACK_PORT = 19876;
-const GOOGLE_SERVERS = {
-  gmail: {
-    url: "https://gmailmcp.googleapis.com/mcp/v1",
-    scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify",
-  },
-  drive: {
-    url: "https://drivemcp.googleapis.com/mcp/v1",
-    scope: "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
-  },
+// Scopes are the ones Google lists for each server in its MCP setup guide.
+const G = "https://www.googleapis.com/auth/";
+const DRIVE_FILES = `${G}drive.readonly ${G}drive.file`;
+export const GOOGLE_SERVERS = {
+  gmail: { url: "https://gmailmcp.googleapis.com/mcp/v1", scope: `${G}gmail.readonly ${G}gmail.compose ${G}gmail.modify` },
+  drive: { url: "https://drivemcp.googleapis.com/mcp/v1", scope: DRIVE_FILES },
+  calendar: { url: "https://calendarmcp.googleapis.com/mcp/v1", scope: `${G}calendar.calendarlist.readonly ${G}calendar.events.freebusy ${G}calendar.events.readonly ${G}calendar.events` },
+  docs: { url: "https://docsmcp.googleapis.com/mcp/v1", scope: `${DRIVE_FILES} ${G}documents.readonly ${G}documents` },
+  sheets: { url: "https://sheetsmcp.googleapis.com/mcp/v1", scope: `${DRIVE_FILES} ${G}spreadsheets.readonly ${G}spreadsheets` },
+  slides: { url: "https://slidesmcp.googleapis.com/mcp/v1", scope: `${DRIVE_FILES} ${G}presentations.readonly ${G}presentations` },
 };
-// Anything that sends, deletes or shares on the user's behalf waits for their OK.
+// Users who set Google up before the other services existed keep exactly what they had.
+export const DEFAULT_GOOGLE_SERVICES = ["gmail", "drive"];
+
+// Other apps sign in on their own (OAuth with dynamic registration): no keys to paste.
+export const APP_SERVERS = {
+  canva: { url: "https://mcp.canva.com/mcp" },
+  postiz: { url: "https://mcp.postiz.com/mcp-oauth-dynamic" },
+};
+
+// Anything that sends, deletes, shares, invites or publishes on the user's behalf waits for
+// their OK (the card offers "always" for the ones they trust). Patterns use * like OpenCode's.
 const ASK_FIRST = [
   "gmail_send_message", "gmail_reply", "gmail_forward",
   "gmail_trash_message", "gmail_trash_thread", "gmail_create_filter",
   "drive_share_file", "drive_trash_file", "drive_update_file", "drive_upload_file_revision",
+  // events can email invites to other people
+  "calendar_create_event", "calendar_update_event", "calendar_delete_event", "calendar_respond_to_event",
+  // edits to existing files
+  "docs_update_*", "sheets_update_*", "sheets_append_*", "sheets_batch_clear_*", "sheets_insert_*", "slides_update_*",
+  // anything that posts or schedules to social accounts
+  "postiz_*",
 ];
+
+function appsBlock(settings) {
+  const servers = {};
+  for (const name of settings.apps || []) {
+    if (APP_SERVERS[name]) servers[name] = { type: "remote", url: APP_SERVERS[name].url, codemode: false };
+  }
+  return servers;
+}
 
 function googleBlock(settings) {
   const id = (settings.googleClientId || "").trim();
   const secret = (settings.googleClientSecret || "").trim();
   if (!id) return {};
+  const wanted = settings.googleServices?.length ? settings.googleServices : DEFAULT_GOOGLE_SERVICES;
   const servers = {};
   for (const [name, s] of Object.entries(GOOGLE_SERVERS)) {
+    if (!wanted.includes(name)) continue;
     servers[name] = {
       type: "remote",
       url: s.url,
@@ -42,10 +69,7 @@ function googleBlock(settings) {
       },
     };
   }
-  return {
-    mcp: { servers },
-    permissions: ASK_FIRST.map((action) => ({ action, resource: "*", effect: "ask" })),
-  };
+  return servers;
 }
 
 // Every skill's description goes into every message (16k+ tokens with ~85 skills), which slows
@@ -70,7 +94,12 @@ function skillRules(list) {
 }
 
 export function buildConfig(settings = {}, extra = {}) {
-  const config = { ...baseConfig(settings), ...googleBlock(settings) };
+  const config = baseConfig(settings);
+  const servers = { ...googleBlock(settings), ...appsBlock(settings) };
+  if (Object.keys(servers).length) {
+    config.mcp = { servers };
+    config.permissions = ASK_FIRST.map((action) => ({ action, resource: "*", effect: "ask" }));
+  }
   if (extra.skillsDir) config.skills = [extra.skillsDir];
   for (const [id, agent] of Object.entries(config.agents)) {
     const list = settings.agentSkills?.[id] ?? DEFAULT_SKILLS[id] ?? [];
@@ -101,7 +130,7 @@ function baseConfig(settings) {
         mode: "primary",
         model: FREE,
         color: "#FF7A45",
-        system: `You are Disha, the general assistant for ${who}. You work inside the current project folder. Reply in Egyptian Arabic, short and practical. Follow the project's AGENTS.md when it has one. When you need a decision from the user, use the question tool instead of guessing. When Gmail or Google Drive tools are available, use them for email and Drive files; before sending an email, show the user the recipient, subject and body, and prefer creating a draft unless they asked you to send.`,
+        system: `You are Disha, the general assistant for ${who}. You work inside the current project folder. Reply in Egyptian Arabic, short and practical. Follow the project's AGENTS.md when it has one. When you need a decision from the user, use the question tool instead of guessing. When Google tools are available (Gmail, Drive, Calendar, Docs, Sheets, Slides), use them for email, files, meetings, documents, spreadsheets and presentations. Before sending an email, show the user the recipient, subject and body, and prefer creating a draft unless they asked you to send. Before creating or changing a calendar event that has other attendees, confirm the time, title and attendees. When Canva tools are available, use them for designs from the user's Canva account.`,
       },
       video: {
         description: "فيديو — برومو وريلز وموشن جرافيك بـ Remotion",
@@ -115,7 +144,7 @@ function baseConfig(settings) {
         mode: "primary",
         model: "opencode/mimo-v2.6-flash-free",
         color: "#EC4899",
-        system: "You are Disha's marketing writer. Write captions, posts, ad copy, campaign ideas, emails and translations (Arabic and English). Write like a real person, no corporate jargon. Give 2-3 options when writing copy. When Gmail tools are available and the user wants an email sent, create a draft first and show it; send only when they confirm. Reply in Egyptian Arabic unless the copy itself must be in another language.",
+        system: "You are Disha's marketing writer. Write captions, posts, ad copy, campaign ideas, emails and translations (Arabic and English). Write like a real person, no corporate jargon. Give 2-3 options when writing copy. When Gmail tools are available and the user wants an email sent, create a draft first and show it; send only when they confirm. When Postiz tools are available, use them to schedule or publish social posts: always show the exact text, media, accounts and time first, and schedule only after the user confirms. When Canva tools are available, use them for designs and brand assets. Reply in Egyptian Arabic unless the copy itself must be in another language.",
       },
       vision: {
         description: "رؤية — يقرا صور وسكرين شوتس ويعلّق على التصميمات",
