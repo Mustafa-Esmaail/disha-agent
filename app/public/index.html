@@ -23,6 +23,9 @@
         <button type="button" class="icon-btn" id="addProject" title="مشروع جديد" aria-label="مشروع جديد">＋</button>
       </div>
       <nav class="sessions" id="sessions" aria-label="المشاريع والمحادثات"></nav>
+      <button type="button" class="sidebar-foot" id="openSkills">
+        <span aria-hidden="true">🧩</span> السكيلز
+      </button>
       <button type="button" class="sidebar-foot" id="openTools">
         <span aria-hidden="true">🔌</span> الأدوات
       </button>
@@ -108,6 +111,25 @@
           <div class="usage-activity" id="usageActivity"></div>
         </div>
       </section>
+      <section class="usage" id="skillsView" hidden aria-labelledby="skillsTitle">
+        <div class="usage-inner">
+          <header class="usage-head">
+            <h1 id="skillsTitle">السكيلز</h1>
+            <button type="button" class="btn" id="closeSkills">رجوع للمحادثة</button>
+          </header>
+          <p class="usage-note">السكيل خبرة جاهزة ديشا بيرجعلها لما يحتاجها (كتابة كابشن، إيميل بيع، ملف Excel...). كل إيجنت بيشوف سكيلز قليلة بس عشان الموديلات المجانية تفضل سريعة ومركّزة. أي سكيل تانية تقدر تناديها في المحادثة: اكتب <b>/</b> واختارها.</p>
+          <div class="skills-bar">
+            <input type="search" id="skillSearch" placeholder="دوّر على سكيل..." aria-label="دوّر على سكيل" />
+            <div class="skills-counts" id="skillCounts"></div>
+          </div>
+          <div id="skillList" class="skill-list"></div>
+          <div class="skills-save" id="skillsSave" hidden>
+            <span id="skillsSaveText"></span>
+            <button type="button" class="btn-primary" id="skillsSaveBtn">احفظ</button>
+            <button type="button" class="btn" id="skillsResetBtn">رجّع الافتراضي</button>
+          </div>
+        </div>
+      </section>
       <section class="usage" id="toolsView" hidden aria-labelledby="toolsTitle">
         <div class="usage-inner">
           <header class="usage-head">
@@ -167,6 +189,7 @@
 
       <form class="composer" id="composer">
         <div id="permissions"></div>
+        <ul class="menu slash-menu" id="slashMenu" role="listbox" aria-label="السكيلز" hidden></ul>
         <div class="composer-box" id="composerBox">
           <div class="attachments" id="attachments" hidden></div>
           <textarea id="input" rows="1" placeholder="اكتب لديشا..." aria-label="رسالتك"></textarea>
@@ -192,7 +215,7 @@
             </button>
           </div>
         </div>
-        <div class="hint">Enter للإرسال · Shift+Enter لسطر جديد · Shift+Tab لتبديل الإيجنت · 📎 أو اسحب ملف أو الصق صورة</div>
+        <div class="hint">Enter للإرسال · Shift+Enter لسطر جديد · Shift+Tab لتبديل الإيجنت · / لسكيل · 📎 أو اسحب ملف</div>
       </form>
     </main>
   </div>

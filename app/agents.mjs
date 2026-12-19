@@ -48,8 +48,34 @@ function googleBlock(settings) {
   };
 }
 
-export function buildConfig(settings = {}) {
+// Every skill's description goes into every message (16k+ tokens with ~85 skills), which slows
+// and confuses the free models. So each agent sees only its own short list; any other skill can
+// still be called by hand with "/" in the chat. Skills Disha writes are named disha-* and every
+// agent sees them.
+export const DEFAULT_SKILLS = {
+  disha: ["pdf", "docx", "xlsx", "pptx", "google-workspace", "doc-coauthoring", "internal-comms", "skill-creator"],
+  video: ["video", "image", "brand-guidelines", "algorithmic-art", "slack-gif-creator"],
+  marketing: ["copywriting", "copy-editing", "social", "social-media-specialist", "ads", "ad-creative", "emails", "cold-email", "content-strategy", "marketing-ideas", "brand", "marketing-strategist", "mkdir-b2b-content"],
+  vision: ["image", "design", "brand-guidelines", "canvas-design"],
+  private: [],
+};
+export const OWN_SKILL_PREFIX = "disha-";
+
+function skillRules(list) {
+  return [
+    { action: "skill", resource: "*", effect: "deny" },
+    { action: "skill", resource: `${OWN_SKILL_PREFIX}*`, effect: "allow" },
+    ...list.map((id) => ({ action: "skill", resource: id, effect: "allow" })),
+  ];
+}
+
+export function buildConfig(settings = {}, extra = {}) {
   const config = { ...baseConfig(settings), ...googleBlock(settings) };
+  if (extra.skillsDir) config.skills = [extra.skillsDir];
+  for (const [id, agent] of Object.entries(config.agents)) {
+    const list = settings.agentSkills?.[id] ?? DEFAULT_SKILLS[id] ?? [];
+    agent.permissions = [...(agent.permissions || []), ...skillRules(list)];
+  }
   // models the user picked per agent in Settings win over the defaults below
   for (const [agent, model] of Object.entries(settings.agentModels || {})) {
     if (config.agents[agent] && model) config.agents[agent].model = model;

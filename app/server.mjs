@@ -12,7 +12,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildConfig } from "./agents.mjs";
+import { buildConfig, DEFAULT_SKILLS, OWN_SKILL_PREFIX } from "./agents.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, "public");
@@ -77,7 +77,10 @@ export async function startServer(options = {}) {
   };
   let settings = { ...defaults, ...readJson(settingsFile, {}) };
   fs.mkdirSync(settings.workspace, { recursive: true });
-  const writeConfig = () => fs.writeFileSync(configFile, JSON.stringify(buildConfig(settings), null, 2));
+  // skills Disha writes for the user live here (each in disha-<name>/SKILL.md)
+  const skillsDir = path.join(dataDir, "skills");
+  fs.mkdirSync(skillsDir, { recursive: true });
+  const writeConfig = () => fs.writeFileSync(configFile, JSON.stringify(buildConfig(settings, { skillsDir }), null, 2));
   writeConfig();
 
   const ocExe = options.opencode ?? findOpencode();
@@ -147,9 +150,9 @@ export async function startServer(options = {}) {
   // Disha's own settings. Secrets (Google client secret, OpenRouter key) never go back to the page.
   const publicSettings = () => {
     const { googleClientSecret, openrouterKey, ...rest } = settings;
-    return { ...rest, hasGoogleSecret: Boolean(googleClientSecret), hasOpenrouterKey: Boolean(openrouterKey) };
+    return { ...rest, hasGoogleSecret: Boolean(googleClientSecret), hasOpenrouterKey: Boolean(openrouterKey), skillsDir, defaultSkills: DEFAULT_SKILLS, ownSkillPrefix: OWN_SKILL_PREFIX };
   };
-  const AFFECTS_OPENCODE = ["company", "remotionStarter", "googleClientId", "googleClientSecret", "openrouterKey", "agentModels"];
+  const AFFECTS_OPENCODE = ["company", "remotionStarter", "googleClientId", "googleClientSecret", "openrouterKey", "agentModels", "agentSkills"];
   const MODEL_REF = /^[a-z0-9-]+\/[\w.:~/-]+$/i;
   function settingsRoute(req, res) {
     if (req.method === "GET") {
@@ -174,6 +177,14 @@ export async function startServer(options = {}) {
             if (/^[a-z]+$/.test(agent) && typeof ref === "string" && MODEL_REF.test(ref)) picked[agent] = ref;
           }
           settings.agentModels = picked;
+        }
+        // { agentId: ["skill-id", ...] }; an agent left out goes back to its default list
+        if (next.agentSkills && typeof next.agentSkills === "object") {
+          const chosen = {};
+          for (const [agent, ids] of Object.entries(next.agentSkills)) {
+            if (/^[a-z]+$/.test(agent) && Array.isArray(ids)) chosen[agent] = [...new Set(ids.filter((id) => typeof id === "string" && /^[\w.:-]{1,80}$/.test(id)))].slice(0, 200);
+          }
+          settings.agentSkills = chosen;
         }
         fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
         writeConfig();

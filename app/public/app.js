@@ -598,6 +598,18 @@
         div.dir = "auto";
         // hide the "[ملف مرفق: path]" lines we add for the agent; the chips show them instead
         div.textContent = (m.text ?? m.payload?.text ?? "").replace(/\n*\[ملف مرفق: [^\]]+\]/g, "").trim();
+        const used = m.skills || [];
+        if (used.length) {
+          const row = document.createElement("div");
+          row.className = "msg-files";
+          for (const k of used) {
+            const chip = document.createElement("span");
+            chip.className = "attach-chip skill-chip";
+            chip.textContent = `🧩 ${k.name || k.id}`;
+            row.appendChild(chip);
+          }
+          div.appendChild(row);
+        }
         const files = m.files || [];
         if (files.length) {
           const row = document.createElement("div");
@@ -814,7 +826,7 @@
 
   // ---------- composer ----------
   function updateSendButton() {
-    const empty = !els.input.value.trim() && !attachments.length;
+    const empty = !els.input.value.trim() && !attachments.length && !pendingSkills.length;
     els.send.classList.toggle("stop", state.busy && empty);
     els.send.setAttribute("aria-label", state.busy && empty ? "إيقاف" : "إرسال");
     els.send.innerHTML = state.busy && empty
@@ -830,12 +842,14 @@
   async function send() {
     let text = els.input.value.trim();
     const pending = [...attachments];
-    if (!text && !pending.length) {
+    const chosenSkills = [...pendingSkills];
+    if (!text && !pending.length && !chosenSkills.length) {
       if (state.busy && state.sessionID) { try { await api("POST", `/api/session/${state.sessionID}/interrupt`); } catch (e) { showError(e); } }
       return;
     }
     if (pending.some((a) => a.status === "uploading")) { showError(new Error("استنى لحد ما الملفات تخلص رفع.")); return; }
-    if (!text) text = pending.length === 1 ? "اتفضل الملف ده." : "اتفضل الملفات دي.";
+    if (!text && pending.length) text = pending.length === 1 ? "اتفضل الملف ده." : "اتفضل الملفات دي.";
+    if (!text) text = "اتفضل، استخدم السكيل دي.";
     autoSwitches = 0;
     els.input.value = "";
     autosize();
@@ -852,12 +866,16 @@
       const docs = pending.filter((a) => a.path);
       const fullText = docs.length ? `${text}\n\n${docs.map((d) => `[ملف مرفق: ${d.path}]`).join("\n")}` : text;
       const files = pending.map((a) => ({ uri: a.uri, name: a.name }));
+      pendingSkills = [];
       clearAttachments();
-      state.messages.push({ id: "pending-" + Date.now(), type: "user", text: fullText, files: pending.map((a) => ({ name: a.name, mime: a.mime, preview: a.preview })) });
+      state.messages.push({ id: "pending-" + Date.now(), type: "user", text: fullText, files: pending.map((a) => ({ name: a.name, mime: a.mime, preview: a.preview })), skills: chosenSkills });
       state.busy = true;
       renderAll();
       scrollToBottom(true);
-      await api("POST", `/api/session/${state.sessionID}/prompt`, files.length ? { text: fullText, files } : { text: fullText });
+      const body = { text: fullText };
+      if (files.length) body.files = files;
+      if (chosenSkills.length) body.skills = chosenSkills.map((k) => ({ id: k.id }));
+      await api("POST", `/api/session/${state.sessionID}/prompt`, body);
     } catch (e) {
       state.busy = false;
       showError(e);
@@ -934,6 +952,7 @@
   const MAX_FILE = 20 * 1024 * 1024;
   const INLINE = /^(image|audio|video)\//;
   let attachments = [];
+  let pendingSkills = []; // skills picked with "/" for the next message: [{ id, name }]
   const fileInput = $("fileInput");
   $("attachBtn").addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", () => { addFiles(fileInput.files); fileInput.value = ""; });
@@ -1010,8 +1029,18 @@
 
   function renderAttachments() {
     const box = $("attachments");
-    box.hidden = !attachments.length;
+    box.hidden = !attachments.length && !pendingSkills.length;
     box.innerHTML = "";
+    for (const k of pendingSkills) {
+      const chip = document.createElement("div");
+      chip.className = "attach-chip skill-chip";
+      chip.innerHTML = `<span class="attach-icon" aria-hidden="true">🧩</span><span class="attach-name"></span><button type="button" class="attach-remove">×</button>`;
+      chip.querySelector(".attach-name").textContent = k.name || k.id;
+      const x = chip.querySelector(".attach-remove");
+      x.setAttribute("aria-label", `شيل ${k.name || k.id}`);
+      x.addEventListener("click", () => { pendingSkills = pendingSkills.filter((y) => y !== k); renderAttachments(); updateSendButton(); });
+      box.appendChild(chip);
+    }
     for (const a of attachments) {
       const chip = document.createElement("div");
       chip.className = "attach-chip" + (a.status === "uploading" ? " uploading" : "");
@@ -1106,7 +1135,7 @@
 
   // Usage and Tools are full pages that replace the chat until "back" is pressed.
   function showPage(id) {
-    for (const p of ["usageView", "toolsView"]) $(p).hidden = p !== id;
+    for (const p of ["usageView", "toolsView", "skillsView"]) $(p).hidden = p !== id;
     document.querySelector(".app").classList.toggle("show-usage", Boolean(id));
     if (!id) els.input.focus();
   }
@@ -1406,6 +1435,222 @@
     try { await saveSettings({ googleClientId: "", googleClientSecret: "" }); } catch (err) { showToolError(err); }
     loadTools();
   });
+
+  // ---------- skills ----------
+  let skills = [];
+  let skillsAt = 0;
+  let skillDraft = null; // { agentId: Set(skillIds) } while the Skills page is open
+  const ownPrefix = () => settings.ownSkillPrefix || "disha-";
+  const isOwnSkill = (sk) => sk.id.startsWith(ownPrefix());
+  const agentSkills = (id) => settings.agentSkills?.[id] ?? settings.defaultSkills?.[id] ?? [];
+
+  async function loadSkills(force) {
+    if (!force && skills.length && Date.now() - skillsAt < 30000) return;
+    const r = await api("GET", `/api/skill?${loc()}`);
+    skills = (r.data || []).sort((a, b) => (isOwnSkill(b) - isOwnSkill(a)) || a.id.localeCompare(b.id));
+    skillsAt = Date.now();
+  }
+  function skillSource(sk) {
+    const p = sk.path || "";
+    if (isOwnSkill(sk)) return "سكيل الشركة";
+    if (p.startsWith("skill://")) return "مدمجة في OpenCode";
+    if (/\\.claude\\skills\\synced\\/i.test(p)) return "من Claude (متزامنة)";
+    if (/\\.claude\\skills\\/i.test(p)) return "من Claude";
+    if (/\\.agents\\skills\\/i.test(p)) return "من فولدر agents";
+    return "";
+  }
+
+  async function openSkills() {
+    showPage("skillsView");
+    $("skillList").innerHTML = `<p class="usage-note">بيحمّل...</p>`;
+    try { await loadSkills(true); } catch (e) { $("skillList").textContent = "مش قادر أجيب السكيلز: " + (e.message || e); return; }
+    skillDraft = Object.fromEntries(state.agents.map((a) => [a.id, new Set(agentSkills(a.id))]));
+    renderSkills();
+  }
+  $("openSkills").addEventListener("click", openSkills);
+  $("closeSkills").addEventListener("click", () => showPage(null));
+  $("skillSearch").addEventListener("input", () => renderSkills());
+
+  const skillsDirty = () => state.agents.some((a) => {
+    const now = skillDraft[a.id], was = new Set(agentSkills(a.id));
+    return now.size !== was.size || [...now].some((id) => !was.has(id));
+  });
+  function renderSkillCounts() {
+    const box = $("skillCounts");
+    box.innerHTML = "";
+    for (const a of state.agents) {
+      const n = skills.filter((sk) => isOwnSkill(sk) || skillDraft[a.id].has(sk.id)).length;
+      const span = document.createElement("span");
+      span.innerHTML = `<span class="dot"></span>`;
+      span.querySelector(".dot").style.background = a.color || "var(--accent)";
+      span.append(`${agentName(a)}: ${fmtNum(n)}`);
+      box.appendChild(span);
+    }
+    const dirty = skillsDirty();
+    const customized = Object.keys(settings.agentSkills || {}).length > 0;
+    $("skillsSave").hidden = !dirty && !customized;
+    $("skillsResetBtn").hidden = !customized;
+    $("skillsSaveBtn").hidden = !dirty;
+    $("skillsSaveText").textContent = dirty
+      ? "فيه تغييرات لسه ما اتحفظتش. الحفظ بيعيد تشغيل ديشا في ثواني."
+      : "إنت مغيّر السكيلز عن الافتراضي.";
+  }
+  function renderSkills() {
+    const q = $("skillSearch").value.trim().toLowerCase();
+    const list = $("skillList");
+    list.innerHTML = "";
+    const shown = skills.filter((sk) => !q || sk.id.toLowerCase().includes(q) || (sk.description || "").toLowerCase().includes(q));
+    if (!shown.length) list.innerHTML = `<p class="usage-note">مفيش سكيل بالاسم ده.</p>`;
+    let group = null;
+    for (const sk of shown) {
+      const g = isOwnSkill(sk) ? "سكيلز الشركة — شغّالة مع كل الإيجنتس" : "باقي السكيلز";
+      if (g !== group) {
+        group = g;
+        const h = document.createElement("h2");
+        h.className = "skill-group";
+        h.textContent = g;
+        list.appendChild(h);
+      }
+      const row = document.createElement("div");
+      row.className = "skill-row";
+      row.innerHTML = `<div class="skill-top"><span class="skill-name"></span><span class="skill-source"></span></div><div class="skill-desc"></div><div class="skill-agents" role="group"></div>`;
+      row.querySelector(".skill-name").textContent = sk.name || sk.id;
+      row.querySelector(".skill-source").textContent = skillSource(sk);
+      row.querySelector(".skill-desc").textContent = sk.description || "";
+      row.querySelector(".skill-desc").title = sk.description || "";
+      const agents = row.querySelector(".skill-agents");
+      agents.setAttribute("aria-label", `الإيجنتس اللي بيشوفوا ${sk.id}`);
+      for (const a of state.agents) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "skill-agent";
+        b.innerHTML = `<span class="dot"></span>`;
+        b.querySelector(".dot").style.background = a.color || "var(--accent)";
+        b.append(agentName(a));
+        const on = isOwnSkill(sk) || skillDraft[a.id].has(sk.id);
+        b.setAttribute("aria-pressed", String(on));
+        if (isOwnSkill(sk)) { b.disabled = true; b.title = "سكيلز الشركة شغّالة مع كل الإيجنتس"; }
+        else b.addEventListener("click", () => {
+          const set = skillDraft[a.id];
+          set.has(sk.id) ? set.delete(sk.id) : set.add(sk.id);
+          b.setAttribute("aria-pressed", String(set.has(sk.id)));
+          renderSkillCounts();
+        });
+        agents.appendChild(b);
+      }
+      list.appendChild(row);
+    }
+    renderSkillCounts();
+  }
+  $("skillsSaveBtn").addEventListener("click", async () => {
+    const agentSkillsPatch = Object.fromEntries(state.agents.map((a) => [a.id, [...skillDraft[a.id]]]));
+    $("skillsSaveText").textContent = "بيحفظ وبيعيد تشغيل ديشا...";
+    $("skillsSaveBtn").disabled = true;
+    try { await saveSettings({ agentSkills: agentSkillsPatch }); } catch (e) { showError(e); }
+    $("skillsSaveBtn").disabled = false;
+    renderSkillCounts();
+  });
+  $("skillsResetBtn").addEventListener("click", async () => {
+    $("skillsSaveText").textContent = "بيرجّع الافتراضي وبيعيد تشغيل ديشا...";
+    try { await saveSettings({ agentSkills: {} }); settings.agentSkills = undefined; } catch (e) { showError(e); }
+    skillDraft = Object.fromEntries(state.agents.map((a) => [a.id, new Set(agentSkills(a.id))]));
+    renderSkills();
+  });
+
+  // "/" at the start of the message opens a skill menu; the chosen skill rides with the message.
+  const slashMenu = $("slashMenu");
+  let slashItems = [];
+  let slashActive = 0;
+  const slashQuery = () => { const m = /^\/(\S*)$/.exec(els.input.value); return m ? m[1].toLowerCase() : null; };
+  function closeSlash() { slashMenu.hidden = true; slashItems = []; }
+  async function updateSlash() {
+    const q = slashQuery();
+    if (q === null) { closeSlash(); return; }
+    try { await loadSkills(); } catch {}
+    if (slashQuery() !== q) return; // typed on while loading
+    const mine = new Set(state.agent ? agentSkills(state.agent.id) : []);
+    const score = (sk) => (sk.id.toLowerCase().startsWith(q) ? 0 : 2) + (mine.has(sk.id) || isOwnSkill(sk) ? 0 : 1);
+    const found = skills
+      .filter((sk) => !q || sk.id.toLowerCase().includes(q) || (sk.description || "").toLowerCase().includes(q))
+      .sort((a, b) => score(a) - score(b))
+      .slice(0, 30)
+      .map((sk) => ({ skill: sk, name: "/" + sk.id, desc: sk.description || "" }));
+    const save = { action: "save", name: "✨ احفظ المحادثة دي كسكيل", desc: "ديشا يكتب سكيل جديدة من اللي عملتوه هنا" };
+    slashItems = (!q || /^(save|حفظ|احفظ|sk|سك)/.test(q)) ? [save, ...found] : found;
+    if (!slashItems.length) slashItems = [{ empty: true, name: "مفيش سكيل بالاسم ده" }];
+    slashActive = 0;
+    slashMenu.innerHTML = "";
+    slashItems.forEach((it, i) => {
+      const li = document.createElement("li");
+      li.setAttribute("role", "option");
+      li.dataset.i = i;
+      li.innerHTML = `<div><div class="item-name"></div>${it.desc ? '<div class="item-desc"></div>' : ""}</div>`;
+      li.querySelector(".item-name").textContent = it.name;
+      if (it.desc) li.querySelector(".item-desc").textContent = it.desc;
+      if (!it.empty) li.addEventListener("mousedown", (e) => { e.preventDefault(); pickSlash(it); });
+      slashMenu.appendChild(li);
+    });
+    slashMenu.hidden = false;
+    highlightSlash();
+  }
+  function highlightSlash() {
+    [...slashMenu.children].forEach((li, i) => { li.classList.toggle("active", i === slashActive); li.setAttribute("aria-selected", String(i === slashActive)); });
+    slashMenu.children[slashActive]?.scrollIntoView({ block: "nearest" });
+  }
+  function pickSlash(it) {
+    if (!it || it.empty) return;
+    els.input.value = "";
+    closeSlash();
+    autosize();
+    if (it.action === "save") { saveChatAsSkill(); return; }
+    if (!pendingSkills.some((k) => k.id === it.skill.id)) pendingSkills.push({ id: it.skill.id, name: it.skill.name || it.skill.id });
+    renderAttachments();
+    updateSendButton();
+    els.input.focus();
+  }
+  els.input.addEventListener("input", updateSlash);
+  els.input.addEventListener("blur", () => setTimeout(closeSlash, 150));
+  // capture: runs before the composer's own Enter-to-send
+  els.input.addEventListener("keydown", (e) => {
+    if (slashMenu.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      slashActive = (slashActive + (e.key === "ArrowDown" ? 1 : -1) + slashItems.length) % slashItems.length;
+      highlightSlash();
+    } else if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      pickSlash(slashItems[slashActive]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeSlash();
+    }
+  }, true);
+
+  // Disha writes a reusable SKILL.md from the current chat into its own skills folder.
+  async function saveChatAsSkill() {
+    if (!state.sessionID || !state.messages.length) { showError(new Error("ابدأ محادثة الأول، وبعد ما تخلّصوا الشغل احفظها كسكيل.")); return; }
+    const dir = settings.skillsDir;
+    const p = ownPrefix();
+    const text = [
+      "حوّل اللي عملناه في المحادثة دي لسكيل أقدر أستخدمها تاني.",
+      "- اسألني الأول (بأداة الأسئلة) على اسم قصير ليها بالإنجليزي: حروف صغيرة وشُرَط بس.",
+      `- اكتبها في الملف ده بالظبط: ${dir}\\${p}<الاسم>\\SKILL.md`,
+      `- أول الملف frontmatter فيه name: ${p}<الاسم> و description بالإنجليزي في سطر واحد بيقول السكيل بتعمل إيه وإمتى تتستخدم.`,
+      "- اكتب الخطوات واضحة وعامة، تنفع لأي مرة جاية مش للمحادثة دي بس، ومن غير أي باسورد أو مفتاح أو بيانات سرية.",
+      "- لما تخلص قولّي اسمها، وإنها بقت شغّالة مع كل الإيجنتس.",
+    ].join("\n");
+    const withCreator = skills.some((sk) => sk.id === "skill-creator") ? [{ id: "skill-creator", name: "skill-creator" }] : [];
+    state.messages.push({ id: "pending-" + Date.now(), type: "user", text, skills: withCreator });
+    state.busy = true;
+    state.error = null;
+    renderAll();
+    scrollToBottom(true);
+    try {
+      await api("POST", `/api/session/${state.sessionID}/prompt`, withCreator.length ? { text, skills: [{ id: "skill-creator" }] } : { text });
+      skillsAt = 0; // the new skill shows in the list next time
+    } catch (e) { state.busy = false; showError(e); }
+  }
 
   // ---------- settings ----------
   let settings = { userName: "", company: "", remotionStarter: "", workspace: "" };
