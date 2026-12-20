@@ -23,7 +23,6 @@ export const DEFAULT_GOOGLE_SERVICES = ["gmail", "drive"];
 // Other apps sign in on their own (OAuth with dynamic registration): no keys to paste.
 export const APP_SERVERS = {
   canva: { url: "https://mcp.canva.com/mcp" },
-  postiz: { url: "https://mcp.postiz.com/mcp-oauth-dynamic" },
 };
 
 // Anything that sends, deletes, shares, invites or publishes on the user's behalf waits for
@@ -36,8 +35,6 @@ const ASK_FIRST = [
   "calendar_create_event", "calendar_update_event", "calendar_delete_event", "calendar_respond_to_event",
   // edits to existing files
   "docs_update_*", "sheets_update_*", "sheets_append_*", "sheets_batch_clear_*", "sheets_insert_*", "slides_update_*",
-  // anything that posts or schedules to social accounts
-  "postiz_*",
 ];
 
 function appsBlock(settings) {
@@ -144,7 +141,7 @@ function baseConfig(settings) {
         mode: "primary",
         model: "opencode/mimo-v2.6-flash-free",
         color: "#EC4899",
-        system: "You are Disha's marketing writer. Write captions, posts, ad copy, campaign ideas, emails and translations (Arabic and English). Write like a real person, no corporate jargon. Give 2-3 options when writing copy. When Gmail tools are available and the user wants an email sent, create a draft first and show it; send only when they confirm. When Postiz tools are available, use them to schedule or publish social posts: always show the exact text, media, accounts and time first, and schedule only after the user confirms. When Canva tools are available, use them for designs and brand assets. Reply in Egyptian Arabic unless the copy itself must be in another language.",
+        system: "You are Disha's marketing writer. Write captions, posts, ad copy, campaign ideas, emails and translations (Arabic and English). Write like a real person, no corporate jargon. Give 2-3 options when writing copy. When Gmail tools are available and the user wants an email sent, create a draft first and show it; send only when they confirm. When Canva tools are available, use them for designs and brand assets. Reply in Egyptian Arabic unless the copy itself must be in another language.",
       },
       vision: {
         description: "رؤية — يقرا صور وسكرين شوتس ويعلّق على التصميمات",

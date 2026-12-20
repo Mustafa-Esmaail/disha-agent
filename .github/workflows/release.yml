@@ -1,6 +1,6 @@
 name: Build Windows installer
 
-# Push a tag like v0.1.0 to build Disha-Setup and attach it to a GitHub Release.
+# Push a tag like v0.1.0 to build DESHA-Setup and attach it to a GitHub Release.
 # Run it by hand from the Actions tab to get the installer as a build artifact only.
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Disha-Setup
+          name: DESHA-Setup
           path: app/dist/*.exe
 
       - name: Attach to release

@@ -3,41 +3,70 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Disha</title>
+  <title>DESHA</title>
   <link rel="icon" href="favicon.ico" />
   <link rel="stylesheet" href="theme.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M18 17V9M13 17V5M8 17v-3"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+      <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.5a4 4 0 0 1 5.7 5.6l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 12h18M3 7.5h4M3 16.5h4M17 7.5h4M17 16.5h4"/></symbol>
+      <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6"/></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h6"/></symbol>
+      <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></symbol>
+      <symbol id="i-slides" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4M8 21h8"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2a2 2 0 0 0-1.5 3.3A1.6 1.6 0 0 1 12 22z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="10.5" r="1"/></symbol>
+      <symbol id="desha-word" viewBox="-268 -1150 3283 1390"><path d="M-20 0V-140H320V0ZM280 0V-140H620V0ZM945 -682Q921 -682 904.0 -699.0Q887 -716 887 -740Q887 -764 904.0 -781.0Q921 -798 945 -798Q969 -798 986.0 -781.0Q1003 -764 1003 -740Q1003 -716 986.0 -699.0Q969 -682 945 -682ZM1031 -532Q1007 -532 990.0 -549.0Q973 -566 973 -590Q973 -614 990.0 -631.0Q1007 -648 1031 -648Q1055 -648 1072.0 -631.0Q1089 -614 1089 -590Q1089 -566 1072.0 -549.0Q1055 -532 1031 -532ZM858 -532Q834 -532 817.0 -549.0Q800 -566 800 -590Q800 -614 817.0 -631.0Q834 -648 858 -648Q882 -648 899.0 -631.0Q916 -614 916 -590Q916 -566 899.0 -549.0Q882 -532 858 -532ZM580 0V-140H660V-309L800 -340V-140H860V-359L1000 -390V-140H1060V-409L1200 -440V-140H1320V0ZM1280 0V-140H1620V0ZM1580 0V-140H1920V0ZM2069 208Q2045 208 2028.0 191.0Q2011 174 2011 150Q2011 126 2028.0 109.0Q2045 92 2069 92Q2093 92 2110.0 109.0Q2127 126 2127 150Q2127 174 2110.0 191.0Q2093 208 2069 208ZM1896 208Q1872 208 1855.0 191.0Q1838 174 1838 150Q1838 126 1855.0 109.0Q1872 92 1896 92Q1920 92 1937.0 109.0Q1954 126 1954 150Q1954 174 1937.0 191.0Q1920 208 1896 208ZM1880 0V-140H1960V-309L2100 -340V-23Q2100 -11 2090.0 -6.0Q2080 -1 2070.0 -0.5Q2060 0 2060 0ZM2150 0 2234 -140H2830Q2831 -167 2813.5 -183.5Q2796 -200 2740 -200H2260L2416 -460L2426 -453L2374 -340H2740Q2814 -340 2859.0 -319.0Q2904 -298 2927.5 -263.0Q2951 -228 2960.0 -186.0Q2969 -144 2969.5 -101.5Q2970 -59 2970 -23Q2970 -11 2960.0 -6.0Q2950 -1 2940.0 -0.5Q2930 0 2930 0Z" fill="currentColor"/><path d="M-20 0H120V-700H-20Z" fill="currentColor"/><path d="M50 -680 50 -870 -190 -1060" fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="-870" r="96" fill="#E2B34C"/><circle cx="-190" cy="-1060" r="58" fill="#7FA6FF"/></symbol>
+    </defs>
+  </svg>
   <div class="app">
     <aside class="sidebar" aria-label="المحادثات">
       <div class="brand">
-        <img src="logo.png" alt="" class="brand-logo" />
-        <span class="brand-name">Disha</span>
+        <svg class="brand-word" viewBox="0 0 3283 1390" role="img" aria-label="DESHA"><use href="#desha-word"/></svg>
       </div>
       <button type="button" class="new-chat" id="newChat">
-        <span aria-hidden="true">＋</span> محادثة جديدة
+        <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> محادثة جديدة
       </button>
       <div class="sessions-title">
         <span>المشاريع</span>
-        <button type="button" class="icon-btn" id="addProject" title="مشروع جديد" aria-label="مشروع جديد">＋</button>
+        <button type="button" class="icon-btn" id="addProject" title="مشروع جديد" aria-label="مشروع جديد"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button>
       </div>
       <nav class="sessions" id="sessions" aria-label="المشاريع والمحادثات"></nav>
-      <button type="button" class="sidebar-foot" id="openTasks">
-        <span aria-hidden="true">⏰</span> المهام
-      </button>
-      <button type="button" class="sidebar-foot" id="openSkills">
-        <span aria-hidden="true">🧩</span> السكيلز
-      </button>
-      <button type="button" class="sidebar-foot" id="openTools">
-        <span aria-hidden="true">🔌</span> الأدوات
-      </button>
-      <button type="button" class="sidebar-foot" id="openUsage">
-        <span aria-hidden="true">📊</span> الاستخدام
-      </button>
-      <button type="button" class="sidebar-foot" id="openSettings">
-        <span aria-hidden="true">⚙</span> الإعدادات
-      </button>
+      <div class="sidebar-nav">
+        <button type="button" class="sidebar-foot" id="openTasks">
+          <svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg> المهام
+        </button>
+        <button type="button" class="sidebar-foot" id="openSkills">
+          <svg class="ic" aria-hidden="true"><use href="#i-book"/></svg> السكيلز
+        </button>
+        <button type="button" class="sidebar-foot" id="openTools">
+          <svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg> الأدوات
+        </button>
+        <button type="button" class="sidebar-foot" id="openUsage">
+          <svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg> الاستخدام
+        </button>
+        <button type="button" class="sidebar-foot" id="openSettings">
+          <svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> الإعدادات
+        </button>
+      </div>
     </aside>
 
     <dialog class="dialog" id="settingsDialog" aria-labelledby="settingsDialogTitle">
@@ -228,10 +257,9 @@
       </section>
       <div class="scroll" id="scroll">
         <section class="welcome" id="welcome">
-          <img src="logo.png" alt="" class="welcome-logo" />
+          <svg class="welcome-word" viewBox="0 0 3283 1390" role="img" aria-label="DESHA"><use href="#desha-word"/></svg>
           <h1 id="greeting">أهلاً</h1>
           <p class="welcome-sub">عايز تعمل إيه النهاردة؟</p>
-          <div class="quickstart" id="quickstart" role="group" aria-label="ابدأ بسرعة"></div>
         </section>
         <div class="messages" id="messages" aria-live="polite"></div>
       </div>
@@ -241,10 +269,10 @@
         <ul class="menu slash-menu" id="slashMenu" role="listbox" aria-label="السكيلز" hidden></ul>
         <div class="composer-box" id="composerBox">
           <div class="attachments" id="attachments" hidden></div>
-          <textarea id="input" rows="1" placeholder="اكتب لديشا..." aria-label="رسالتك"></textarea>
+          <textarea id="input" rows="1" placeholder="اكتب لـ DESHA..." aria-label="رسالتك"></textarea>
           <div class="composer-bar">
             <div class="pickers">
-              <button type="button" class="attach-btn" id="attachBtn" title="ارفع ملف أو صورة (أو اسحبها هنا، أو الصق صورة)" aria-label="ارفع ملف">📎</button>
+              <button type="button" class="attach-btn" id="attachBtn" title="ارفع ملف أو صورة (أو اسحبها هنا، أو الصق صورة)" aria-label="ارفع ملف"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg></button>
               <input type="file" id="fileInput" multiple hidden />
               <div class="picker" id="agentPicker">
                 <button type="button" class="picker-btn" aria-haspopup="listbox" aria-expanded="false" title="الإيجنت (Shift+Tab للتبديل)">
@@ -264,7 +292,8 @@
             </button>
           </div>
         </div>
-        <div class="hint">Enter للإرسال · Shift+Enter لسطر جديد · Shift+Tab لتبديل الإيجنت · / لسكيل · 📎 أو اسحب ملف</div>
+        <div class="quickstart" id="quickstart" role="group" aria-label="ابدأ بسرعة"></div>
+        <p class="hint">Enter للإرسال، Shift+Enter لسطر جديد، Shift+Tab لتبديل الإيجنت، و / لسكيل. اسحب أي ملف هنا عشان ترفعه.</p>
       </form>
     </main>
   </div>

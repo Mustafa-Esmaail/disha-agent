@@ -1,4 +1,4 @@
-// Disha desktop app: one window, one instance, a tray icon and a Ctrl+Alt+D hotkey.
+// DESHA desktop app: one window, one instance, a tray icon and a Ctrl+Alt+D hotkey.
 // It runs the same server as `node server.mjs`, with OpenCode bundled next to the app.
 import { app, BrowserWindow, Menu, Tray, globalShortcut, shell, dialog, nativeImage } from "electron";
 import path from "node:path";
@@ -16,7 +16,10 @@ let tray = null;
 let server = null;
 let quitting = false;
 
-// Opening Disha a second time brings the running window forward instead of a new one.
+// Settings, usage and chats stay in the folder the app used before it was renamed DESHA.
+app.setPath("userData", path.join(app.getPath("appData"), "Disha"));
+
+// Opening DESHA a second time brings the running window forward instead of a new one.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -43,7 +46,7 @@ async function boot() {
     height: 820,
     minWidth: 720,
     minHeight: 520,
-    title: "Disha",
+    title: "DESHA",
     icon: iconPath,
     backgroundColor: "#1f1e1d",
     show: false,
@@ -52,7 +55,7 @@ async function boot() {
   win.once("ready-to-show", () => win.show());
   win.loadFile(path.join(HERE, "loading.html"));
 
-  // Links in answers open in the real browser, never inside Disha.
+  // Links in answers open in the real browser, never inside DESHA.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: "deny" };
@@ -61,7 +64,7 @@ async function boot() {
     if (server && !url.startsWith(server.url)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); }
   });
 
-  // Closing the window keeps Disha in the tray so the hotkey can wake it up.
+  // Closing the window keeps DESHA in the tray so the hotkey can wake it up.
   win.on("close", (e) => {
     if (quitting) return;
     e.preventDefault();
@@ -69,7 +72,7 @@ async function boot() {
   });
 
   tray = new Tray(fs.existsSync(iconPath) ? iconPath : nativeImage.createEmpty());
-  tray.setToolTip("Disha — Ctrl+Alt+D");
+  tray.setToolTip("DESHA — Ctrl+Alt+D");
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "افتح ديشا", click: showWindow },
     { type: "separator" },
@@ -90,14 +93,14 @@ async function boot() {
       opencode,
       onExit: (code) => {
         if (quitting) return;
-        dialog.showErrorBox("Disha", `سيرفر OpenCode وقف (${code}). افتح ديشا تاني.`);
+        dialog.showErrorBox("DESHA", `سيرفر OpenCode وقف (${code}). افتح DESHA تاني.`);
         quitting = true;
         app.quit();
       },
     });
     await win.loadURL(server.url);
   } catch (e) {
-    dialog.showErrorBox("Disha", String(e?.message || e));
+    dialog.showErrorBox("DESHA", String(e?.message || e));
     quitting = true;
     app.quit();
   }

@@ -13,7 +13,7 @@
     permissions: $("permissions"),
   };
 
-  const AGENT_LABELS = { disha: "ديشا", video: "فيديو", marketing: "ماركتنج", vision: "رؤية", private: "خاص" };
+  const AGENT_LABELS = { disha: "DESHA", video: "فيديو", marketing: "ماركتنج", vision: "رؤية", private: "خاص" };
   const PROVIDER_LABELS = { opencode: "سحابي مجاني", openrouter: "OpenRouter مجاني", ollama: "لوكال على الجهاز" };
   const TOOL_LABELS = { read: "قرا ملف", write: "كتب ملف", edit: "عدّل ملف", glob: "دوّر على ملفات", grep: "دوّر في الملفات", bash: "شغّل أمر", shell: "شغّل أمر", webfetch: "فتح صفحة", websearch: "دوّر على النت", todowrite: "قايمة مهام" };
 
@@ -46,6 +46,7 @@
     if (!res.ok) throw new Error((data && (data.message || data.error || data.name)) || `HTTP ${res.status}`);
     return data;
   }
+  const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
   const agentName = (a) => AGENT_LABELS[a.id] || a.name || a.id;
   const sameModel = (a, b) => a && b && a.id === b.id && a.providerID === b.providerID;
   const modelRef = (m) => ({ id: m.modelID ?? m.id, providerID: m.providerID });
@@ -182,11 +183,11 @@
 
   // ---------- quick start ----------
   const QUICK_START = [
-    { agent: "video", icon: "🎬", title: "فيديو برومو أو ريل", desc: "موشن جرافيك بـ Remotion", prompt: "عايز فيديو برومو مدته 15 ثانية عن " },
-    { agent: "marketing", icon: "✍️", title: "كابشن وبوستات", desc: "سوشيال، إعلانات، ترجمة", prompt: "اكتب لي 3 كابشنز لبوست عن " },
-    { agent: "disha", icon: "💻", title: "كود ومهام", desc: "ملفات المشروع، أوامر، مهام متكررة", prompt: "" },
-    { agent: "vision", icon: "🖼️", title: "صور وتصميمات", desc: "مراجعة تصميم أو قراية صورة", prompt: "" },
-    { agent: "private", icon: "🔒", title: "حاجة سرية", desc: "لوكال على جهازك، أبطأ", prompt: "" },
+    { agent: "video", icon: "i-film", title: "فيديو برومو أو ريل", desc: "موشن جرافيك بـ Remotion", prompt: "عايز فيديو برومو مدته 15 ثانية عن " },
+    { agent: "marketing", icon: "i-pen", title: "كابشن وبوستات", desc: "سوشيال، إعلانات، ترجمة", prompt: "اكتب لي 3 كابشنز لبوست عن " },
+    { agent: "disha", icon: "i-code", title: "كود ومهام", desc: "ملفات المشروع، أوامر، مهام متكررة", prompt: "" },
+    { agent: "vision", icon: "i-image", title: "صور وتصميمات", desc: "مراجعة تصميم أو قراية صورة", prompt: "" },
+    { agent: "private", icon: "i-lock", title: "حاجة سرية", desc: "لوكال على جهازك، أبطأ", prompt: "" },
   ];
   function renderQuickStart() {
     const box = $("quickstart");
@@ -198,12 +199,11 @@
       b.type = "button";
       b.className = "qs-card";
       b.setAttribute("aria-pressed", String(state.agent?.id === a.id));
-      b.innerHTML = `<span class="qs-icon" aria-hidden="true"></span><span class="qs-title"></span><span class="qs-desc"></span><span class="qs-model"></span>`;
-      b.querySelector(".qs-icon").textContent = q.icon;
+      b.innerHTML = `<svg class="qs-icon" aria-hidden="true"><use href="#${q.icon}"/></svg><span class="qs-text"><span class="qs-title"></span><span class="qs-desc"></span></span>`;
       b.querySelector(".qs-title").textContent = q.title;
       b.querySelector(".qs-desc").textContent = q.desc;
       const gone = isGone(a.model);
-      b.querySelector(".qs-model").textContent = !a.model ? "" : gone ? "الموديل بتاعه اتشال — هيشتغل بموديل تاني" : modelName(a.model);
+      b.title = !a.model ? "" : gone ? "الموديل بتاعه اتشال، هيشتغل بموديل تاني" : `الموديل: ${modelName(a.model)}`;
       b.style.setProperty("--qs-color", a.color || "var(--accent)");
       b.addEventListener("click", async () => {
         await selectAgent(a.id);
@@ -284,7 +284,7 @@
       rename.className = "icon-btn";
       rename.title = "غيّر اسم المشروع";
       rename.setAttribute("aria-label", "غيّر اسم المشروع");
-      rename.textContent = "✎";
+      rename.innerHTML = icon("i-pen");
       rename.addEventListener("click", () => renameProject(p));
       const add = document.createElement("button");
       add.type = "button";
@@ -400,7 +400,8 @@
         const b = document.createElement("button");
         b.type = "button";
         b.className = "folder-item";
-        b.textContent = f === ".." ? "↰ رجوع" : "📁 " + f;
+        b.innerHTML = icon(f === ".." ? "i-back" : "i-folder") + "<span></span>";
+        b.querySelector("span").textContent = f === ".." ? "رجوع" : f;
         b.addEventListener("click", () => {
           const base = dir.replace(/[\\/]+$/, "");
           browse(f === ".." ? (/^[A-Za-z]:$/.test(parent) ? parent + "\\" : parent) : `${base}\\${f}`);
@@ -546,7 +547,7 @@
   }
 
   function agentColor(id) { return state.agents.find((a) => a.id === id)?.color || "var(--accent)"; }
-  function agentLabel(id) { const a = state.agents.find((x) => x.id === id); return a ? agentName(a) : AGENT_LABELS[id] || id || "Disha"; }
+  function agentLabel(id) { const a = state.agents.find((x) => x.id === id); return a ? agentName(a) : AGENT_LABELS[id] || id || "DESHA"; }
 
   function toolSummary(input) {
     if (!input) return "";
@@ -564,7 +565,7 @@
       if (!part.text?.trim()) return null;
       const det = document.createElement("details");
       det.className = "thinking";
-      det.innerHTML = `<summary>💭 بيفكّر</summary><div class="thinking-text"></div>`;
+      det.innerHTML = `<summary>${icon("i-sparkle")} بيفكّر</summary><div class="thinking-text"></div>`;
       det.querySelector(".thinking-text").textContent = part.text;
       return det;
     }
@@ -605,7 +606,8 @@
           for (const k of used) {
             const chip = document.createElement("span");
             chip.className = "attach-chip skill-chip";
-            chip.textContent = `🧩 ${k.name || k.id}`;
+            chip.innerHTML = icon("i-book") + "<span></span>";
+            chip.querySelector("span").textContent = k.name || k.id;
             row.appendChild(chip);
           }
           div.appendChild(row);
@@ -1019,12 +1021,12 @@
   function clearAttachments() { attachments = []; renderAttachments(); }
 
   function fileIcon(mime) {
-    if (mime.startsWith("image/")) return "🖼️";
-    if (mime.startsWith("video/")) return "🎬";
-    if (mime.startsWith("audio/")) return "🎵";
-    if (mime.includes("pdf")) return "📕";
-    if (/sheet|excel|csv/.test(mime)) return "📊";
-    return "📄";
+    if (mime.startsWith("image/")) return "i-image";
+    if (mime.startsWith("video/")) return "i-film";
+    if (mime.startsWith("audio/")) return "i-music";
+    if (mime.includes("pdf")) return "i-file";
+    if (/sheet|excel|csv/.test(mime)) return "i-table";
+    return "i-file";
   }
 
   function renderAttachments() {
@@ -1034,7 +1036,7 @@
     for (const k of pendingSkills) {
       const chip = document.createElement("div");
       chip.className = "attach-chip skill-chip";
-      chip.innerHTML = `<span class="attach-icon" aria-hidden="true">🧩</span><span class="attach-name"></span><button type="button" class="attach-remove">×</button>`;
+      chip.innerHTML = `<span class="attach-icon" aria-hidden="true">${icon("i-book")}</span><span class="attach-name"></span><button type="button" class="attach-remove">×</button>`;
       chip.querySelector(".attach-name").textContent = k.name || k.id;
       const x = chip.querySelector(".attach-remove");
       x.setAttribute("aria-label", `شيل ${k.name || k.id}`);
@@ -1052,7 +1054,7 @@
       } else {
         const i = document.createElement("span");
         i.className = "attach-icon";
-        i.textContent = fileIcon(a.mime);
+        i.innerHTML = icon(fileIcon(a.mime));
         chip.appendChild(i);
       }
       const name = document.createElement("span");
@@ -1103,7 +1105,7 @@
   async function waitForServer() {
     for (let i = 0; i < 180; i++) {
       try { await api("GET", "/api/info"); return; } catch {
-        if (i === 2) els.greeting.textContent = "ديشا بيصحى...";
+        if (i === 2) els.greeting.textContent = "DESHA بيصحى...";
         await new Promise((r) => setTimeout(r, 500));
       }
     }
@@ -1275,19 +1277,17 @@
 
   // ---------- tools (MCP servers) ----------
   const TOOL_INFO = {
-    gmail: { icon: "✉️", name: "Gmail", desc: "يدوّر في الإيميل، يقرا، يكتب درافت، ويبعت بعد موافقتك" },
-    drive: { icon: "📁", name: "Google Drive", desc: "يدوّر في الملفات، يقراها، ويرفع ملفات جديدة" },
-    calendar: { icon: "📅", name: "Google Calendar", desc: "يشوف مواعيدك، يلاقي وقت فاضي، ويضيف أو يغيّر مواعيد بعد موافقتك" },
-    docs: { icon: "📝", name: "Google Docs", desc: "يقرا ويكتب مستندات، وأي تعديل على مستند موجود بعد موافقتك" },
-    sheets: { icon: "📊", name: "Google Sheets", desc: "يقرا الشيتات ويعمل جديدة، وأي تعديل على شيت موجود بعد موافقتك" },
-    slides: { icon: "🎞️", name: "Google Slides", desc: "يقرا البريزنتيشنز ويعمل جديدة، وأي تعديل بعد موافقتك" },
-    canva: { icon: "🎨", name: "Canva", desc: "يدوّر في تصميماتك، يعمل تصميم من قالب، ويجيب ألوان البراند" },
-    postiz: { icon: "📣", name: "Postiz — السوشيال ميديا", desc: "يجدول وينشر بوستات على Instagram و LinkedIn و Facebook وغيرهم، بعد موافقتك على كل بوست" },
+    gmail: { icon: "i-mail", name: "Gmail", desc: "يدوّر في الإيميل، يقرا، يكتب درافت، ويبعت بعد موافقتك" },
+    drive: { icon: "i-folder", name: "Google Drive", desc: "يدوّر في الملفات، يقراها، ويرفع ملفات جديدة" },
+    calendar: { icon: "i-calendar", name: "Google Calendar", desc: "يشوف مواعيدك، يلاقي وقت فاضي، ويضيف أو يغيّر مواعيد بعد موافقتك" },
+    docs: { icon: "i-doc", name: "Google Docs", desc: "يقرا ويكتب مستندات، وأي تعديل على مستند موجود بعد موافقتك" },
+    sheets: { icon: "i-table", name: "Google Sheets", desc: "يقرا الشيتات ويعمل جديدة، وأي تعديل على شيت موجود بعد موافقتك" },
+    slides: { icon: "i-slides", name: "Google Slides", desc: "يقرا البريزنتيشنز ويعمل جديدة، وأي تعديل بعد موافقتك" },
+    canva: { icon: "i-palette", name: "Canva", desc: "يدوّر في تصميماتك، يعمل تصميم من قالب، ويجيب ألوان البراند" },
   };
   const GOOGLE_ORDER = ["gmail", "drive", "calendar", "docs", "sheets", "slides"];
   const APP_INFO = {
     canva: { link: "https://www.canva.com", note: "سجّل دخول بحساب Canva بتاعك." },
-    postiz: { link: "https://postiz.com", note: "اعمل حساب على Postiz ووصّل حسابات السوشيال هناك الأول." },
   };
   const STATUS_TEXT = { connected: "متوصّل", needs_auth: "محتاج تسجيل دخول", pending: "بيتوصّل...", failed: "فيه مشكلة", disabled: "مقفول" };
 
@@ -1341,7 +1341,8 @@
       label.innerHTML = `<input type="checkbox" /><span></span>`;
       label.querySelector("input").value = name;
       label.querySelector("input").checked = on.has(name);
-      label.querySelector("span").textContent = `${info.icon} ${info.name.replace("Google ", "")}`;
+      label.querySelector("span").innerHTML = icon(info.icon) + "<b></b>";
+      label.querySelector("span b").textContent = info.name.replace("Google ", "");
       box.appendChild(label);
     }
   }
@@ -1356,7 +1357,7 @@
       const row = document.createElement("div");
       row.className = "tool-row";
       row.innerHTML = `<span class="tool-icon" aria-hidden="true"></span><div class="tool-text"><strong></strong><span class="tool-desc"></span></div>`;
-      row.querySelector(".tool-icon").textContent = info.icon;
+      row.querySelector(".tool-icon").innerHTML = icon(info.icon);
       row.querySelector("strong").textContent = info.name;
       const desc = row.querySelector(".tool-desc");
       desc.textContent = `${info.desc}. ${extra.note} `;
@@ -1380,13 +1381,13 @@
   }
 
   function toolRow(s) {
-    const info = TOOL_INFO[s.name] || { icon: "🔧", name: s.title || s.name, desc: "" };
+    const info = TOOL_INFO[s.name] || { icon: "i-plug", name: s.title || s.name, desc: "" };
     let st = s.status?.status || "pending";
     if (s.canSignIn && !s.signedIn && st !== "failed" && st !== "disabled") st = "needs_auth";
     const row = document.createElement("div");
     row.className = `tool-row tool-${st}`;
     row.innerHTML = `<span class="tool-icon" aria-hidden="true"></span><div class="tool-text"><strong></strong><span class="tool-desc"></span></div><span class="tool-status"></span>`;
-    row.querySelector(".tool-icon").textContent = info.icon;
+    row.querySelector(".tool-icon").innerHTML = icon(info.icon);
     row.querySelector("strong").textContent = info.name;
     row.querySelector(".tool-desc").textContent = st === "failed" && s.status.error ? s.status.error : info.desc;
     row.querySelector(".tool-status").textContent = STATUS_TEXT[st] || st;
@@ -1535,7 +1536,7 @@
   function taskRow(a) {
     const row = document.createElement("div");
     row.className = `tool-row task-${a.status}`;
-    row.innerHTML = `<span class="tool-icon" aria-hidden="true">⏰</span><div class="tool-text"><strong></strong><span class="tool-desc"></span></div><div class="task-actions"></div>`;
+    row.innerHTML = `<span class="tool-icon" aria-hidden="true">${icon("i-clock")}</span><div class="tool-text"><strong></strong><span class="tool-desc"></span></div><div class="task-actions"></div>`;
     row.querySelector("strong").textContent = a.name;
     const bits = [describeTrigger(a.trigger)];
     if (a.status === "paused") bits.push("متوقفة");
@@ -1607,11 +1608,11 @@
     st.textContent = "بيضيف المهمة...";
     let sessionID;
     try {
-      const s = (await api("POST", "/api/session", { agent: $("taskAgent").value, title: `⏰ ${name}`, location: { directory: taskDir() } })).data;
+      const s = (await api("POST", "/api/session", { agent: $("taskAgent").value, title: `مهمة: ${name}`, location: { directory: taskDir() } })).data;
       sessionID = s.id;
       await api("POST", "/api/experimental/automation", { name, sessionID, trigger, action: { type: "prompt", prompt } });
       $("taskName").value = ""; $("taskPrompt").value = "";
-      st.textContent = `اتضافت. هتلاقي نتايجها في محادثة "⏰ ${name}".`;
+      st.textContent = `اتضافت. هتلاقي نتايجها في محادثة "مهمة: ${name}".`;
       loadSessions();
     } catch (err) {
       if (sessionID) api("DELETE", `/api/session/${sessionID}`).catch(() => {});
@@ -1759,7 +1760,7 @@
       .sort((a, b) => score(a) - score(b))
       .slice(0, 30)
       .map((sk) => ({ skill: sk, name: "/" + sk.id, desc: sk.description || "" }));
-    const save = { action: "save", name: "✨ احفظ المحادثة دي كسكيل", desc: "ديشا يكتب سكيل جديدة من اللي عملتوه هنا" };
+    const save = { action: "save", name: "احفظ المحادثة دي كسكيل", desc: "DESHA يكتب سكيل جديدة من اللي عملتوه هنا" };
     slashItems = (!q || /^(save|حفظ|احفظ|sk|سك)/.test(q)) ? [save, ...found] : found;
     if (!slashItems.length) slashItems = [{ empty: true, name: "مفيش سكيل بالاسم ده" }];
     slashActive = 0;

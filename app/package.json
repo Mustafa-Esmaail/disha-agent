@@ -1,8 +1,8 @@
 {
   "name": "disha",
-  "productName": "Disha",
-  "version": "0.5.0",
-  "description": "ديشا — مساعد ذكاء اصطناعي محلي للمهام المتكررة والفيديو والماركتنج، مبني على OpenCode",
+  "productName": "DESHA",
+  "version": "0.6.0",
+  "description": "DESHA — مساعد ذكاء اصطناعي محلي للمهام المتكررة والفيديو والماركتنج، مبني على OpenCode",
   "author": "Mustafa El-Shrief",
   "license": "MIT",
   "private": true,
@@ -22,8 +22,8 @@
   },
   "build": {
     "appId": "com.disha.agent",
-    "productName": "Disha",
-    "artifactName": "Disha-Setup-${version}.${ext}",
+    "productName": "DESHA",
+    "artifactName": "DESHA-Setup-${version}.${ext}",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -55,7 +55,7 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Disha",
+      "shortcutName": "DESHA",
       "installerLanguages": [
         "ar_SA",
         "en_US"
